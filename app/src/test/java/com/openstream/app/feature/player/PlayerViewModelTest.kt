@@ -198,6 +198,47 @@ class PlayerViewModelTest {
         assertEquals(2, fakePlayer.releaseCount)
         assertEquals(PlayerState(), fakePlayer.playerState.value)
     }
+
+    @Test
+    fun loadMovieAndStartPlayback_ignoresDuplicateCallsWhileInFlight() = runTest(testDispatcher) {
+        val viewModel = PlayerViewModel(
+            movieId = "metropolis-1927",
+            catalogRepository = catalogRepo,
+            playbackHistoryRepository = historyRepo,
+            userPreferencesRepository = prefsRepo,
+            playerManager = fakePlayer,
+            persistenceScope = persistenceScope
+        )
+        // Call again before the initial load coroutine finishes
+        viewModel.loadMovieAndStartPlayback()
+        viewModel.loadMovieAndStartPlayback()
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(1, fakePlayer.prepareCount)
+    }
+
+    @Test
+    fun retryPlayback_skipsDuplicateRetryWhileAlreadyBuffering() = runTest(testDispatcher) {
+        val viewModel = PlayerViewModel(
+            movieId = "metropolis-1927",
+            catalogRepository = catalogRepo,
+            playbackHistoryRepository = historyRepo,
+            userPreferencesRepository = prefsRepo,
+            playerManager = fakePlayer,
+            persistenceScope = persistenceScope
+        )
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        // While buffering with no error, retry should be ignored
+        fakePlayer.emitState(PlayerState(isBuffering = true, errorMessage = null))
+        viewModel.retryPlayback()
+        assertEquals(0, fakePlayer.retryCount)
+
+        // When an actual error is present, retry executes once
+        fakePlayer.emitState(PlayerState(isBuffering = false, errorMessage = "Network lost"))
+        viewModel.retryPlayback()
+        assertEquals(1, fakePlayer.retryCount)
+    }
 }
 
 private class RecordingPlaybackHistoryRepository(
@@ -227,6 +268,8 @@ private class FakePlayerController : PlayerController {
 
     var preparedUrl: String? = null
     var preparedStartMs: Long = 0L
+    var prepareCount: Int = 0
+    var retryCount: Int = 0
     var releaseCount: Int = 0
     var pauseCount: Int = 0
 
@@ -240,6 +283,7 @@ private class FakePlayerController : PlayerController {
     }
 
     override fun prepareAndPlay(url: String, startPositionMs: Long) {
+        prepareCount++
         preparedUrl = url
         preparedStartMs = startPositionMs
     }
@@ -273,7 +317,9 @@ private class FakePlayerController : PlayerController {
     override fun setPictureInPictureMode(isInPip: Boolean) {
         _state.value = _state.value.copy(isPictureInPicture = isInPip)
     }
-    override fun retry() {}
+    override fun retry() {
+        retryCount++
+    }
     override fun release() {
         releaseCount++
         _state.value = PlayerState()

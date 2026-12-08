@@ -102,6 +102,10 @@
     <string name="player_audio_tracks">Аудиодорожки</string>
     <string name="player_quality">Качество видео</string>
     <string name="player_pip_mode">Картинка в картинке</string>
+    <string name="player_subtitles_empty">Для этого потока субтитры недоступны.</string>
+    <string name="player_audio_empty">Для этого потока дополнительные аудиодорожки недоступны.</string>
+    <string name="player_speed">Скорость воспроизведения</string>
+    <string name="content_desc_pause">Пауза</string>
 
     <!-- Offline & Downloads -->
     <string name="library_tab_downloads">Загрузки</string>

@@ -102,6 +102,10 @@
     <string name="player_audio_tracks">Ovozli yo‘laklar</string>
     <string name="player_quality">Video sifati</string>
     <string name="player_pip_mode">Rasmdan rasm (PiP)</string>
+    <string name="player_subtitles_empty">Ushbu oqim uchun subtitrlar mavjud emas.</string>
+    <string name="player_audio_empty">Ushbu oqim uchun tanlanadigan ovozli yo‘laklar mavjud emas.</string>
+    <string name="player_speed">Ijro tezligi</string>
+    <string name="content_desc_pause">Ijroni to‘xtatib turish</string>
 
     <!-- Offline & Downloads -->
     <string name="library_tab_downloads">Yuklanmalar</string>

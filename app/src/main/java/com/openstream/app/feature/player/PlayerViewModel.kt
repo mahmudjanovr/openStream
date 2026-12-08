@@ -14,6 +14,7 @@ import com.openstream.app.domain.model.Movie
 import com.openstream.app.domain.repository.MovieCatalogRepository
 import com.openstream.app.domain.repository.PlaybackHistoryRepository
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -37,6 +38,7 @@ class PlayerViewModel(
 
     private var currentMovie: Movie? = null
     private var lastSavedPositionMs: Long = -1L
+    private var loadJob: Job? = null
 
     init {
         loadMovieAndStartPlayback()
@@ -61,7 +63,8 @@ class PlayerViewModel(
     }
 
     fun loadMovieAndStartPlayback() {
-        viewModelScope.launch {
+        if (loadJob?.isActive == true) return
+        loadJob = viewModelScope.launch {
             _uiState.value = UiState.Loading
             val movie = try {
                 catalogRepository.getMovieById(movieId).firstOrNull()
@@ -129,6 +132,8 @@ class PlayerViewModel(
     }
 
     fun retryPlayback() {
+        val state = playerState.value
+        if (state.isBuffering && state.errorMessage == null) return
         playerManager.retry()
     }
 

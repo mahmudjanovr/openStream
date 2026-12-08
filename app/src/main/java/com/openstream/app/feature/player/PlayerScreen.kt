@@ -15,12 +15,14 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -46,10 +48,8 @@ import androidx.compose.material.icons.filled.HighQuality
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PictureInPicture
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Slider
@@ -62,22 +62,31 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -101,6 +110,9 @@ import com.openstream.app.core.designsystem.component.OpenStreamLoadingIndicator
 import com.openstream.app.core.designsystem.theme.OpenStreamTheme
 import com.openstream.app.core.player.AudioTrack
 import com.openstream.app.core.player.LocalActivity
+import com.openstream.app.core.player.PlayerBackAction
+import com.openstream.app.core.player.PlayerInteractionPolicy
+import com.openstream.app.core.player.PlayerKeyAction
 import com.openstream.app.core.player.PlayerLifecyclePolicy
 import com.openstream.app.core.player.QualityOption
 import com.openstream.app.core.player.SubtitleStyleColors
@@ -135,6 +147,7 @@ fun PlayerScreen(
     var isFullscreen by remember { mutableStateOf(isLandscape) }
     var isScrubbing by remember { mutableStateOf(false) }
     var scrubProgress by remember { mutableFloatStateOf(0f) }
+    var lastInteractionCounter by remember { mutableIntStateOf(0) }
 
     // Keep fullscreen state synchronized with live device orientation changes
     LaunchedEffect(isLandscape) {
@@ -146,14 +159,60 @@ fun PlayerScreen(
     var showAudioDialog by remember { mutableStateOf(false) }
     var showQualityDialog by remember { mutableStateOf(false) }
 
-    val lifecycleOwner = LocalLifecycleOwner.current
-    val focusRequester = remember { FocusRequester() }
+    val anyDialogOpen = showSubtitleDialog || showAudioDialog || showQualityDialog
+    val isLoading = uiState is UiState.Loading
+    val hasError = uiState is UiState.Error || uiState is UiState.Empty || playerState.errorMessage != null
+    val controlsVisible = PlayerLifecyclePolicy.shouldShowControls(
+        areControlsVisible = areControlsVisible,
+        isInPictureInPicture = playerState.isPictureInPicture,
+        hasError = hasError,
+        isLoading = isLoading
+    )
 
-    // Auto-hide controls timer
-    LaunchedEffect(areControlsVisible, playerState.isPlaying, isScrubbing) {
-        if (areControlsVisible && playerState.isPlaying && !isScrubbing) {
-            delay(3500)
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val rootFocusRequester = remember { FocusRequester() }
+    val playPauseFocusRequester = remember { FocusRequester() }
+
+    fun markUserInteraction(showControls: Boolean = true) {
+        if (showControls) {
+            areControlsVisible = true
+        }
+        lastInteractionCounter++
+    }
+
+    // Auto-hide controls timer (resets on every interaction and pauses during scrubbing/dialogs)
+    LaunchedEffect(
+        controlsVisible,
+        playerState.isPlaying,
+        isScrubbing,
+        anyDialogOpen,
+        playerState.isPictureInPicture,
+        hasError,
+        isLoading,
+        lastInteractionCounter
+    ) {
+        if (PlayerInteractionPolicy.shouldAutoHideControls(
+                controlsVisible = controlsVisible,
+                isPlaying = playerState.isPlaying,
+                isScrubbing = isScrubbing,
+                isDialogOpen = anyDialogOpen,
+                isInPictureInPicture = playerState.isPictureInPicture,
+                hasError = hasError,
+                isLoading = isLoading
+            )
+        ) {
+            delay(PlayerInteractionPolicy.CONTROLS_AUTO_HIDE_MS)
             areControlsVisible = false
+        }
+    }
+
+    // Keep DPAD/keyboard focus anchored cleanly as controls show or hide
+    LaunchedEffect(controlsVisible, anyDialogOpen, hasError, isLoading) {
+        if (anyDialogOpen || hasError || isLoading) return@LaunchedEffect
+        if (controlsVisible) {
+            runCatching { playPauseFocusRequester.requestFocus() }
+        } else {
+            runCatching { rootFocusRequester.requestFocus() }
         }
     }
 
@@ -171,7 +230,7 @@ fun PlayerScreen(
             val inPip = info.isInPictureInPictureMode
             viewModel.setPictureInPictureMode(inPip)
             if (!inPip) {
-                areControlsVisible = true
+                markUserInteraction(showControls = true)
             }
         }
         activity.addOnPictureInPictureModeChangedListener(pipListener)
@@ -234,10 +293,22 @@ fun PlayerScreen(
         }
     }
 
-    fun handleBack() {
+    fun exitPlayer() {
         viewModel.saveCurrentProgress()
         activity?.requestedOrientation = PlayerLifecyclePolicy.orientationOnPlayerExit()
         onNavigateBack()
+    }
+
+    fun handleBack() {
+        when (PlayerLifecyclePolicy.resolveBackAction(isFullscreen, playerState.isPictureInPicture)) {
+            PlayerBackAction.EXIT_FULLSCREEN -> {
+                isFullscreen = false
+                activity?.requestedOrientation =
+                    PlayerLifecyclePolicy.targetOrientationForFullscreenToggle(currentlyFullscreen = true)
+                markUserInteraction(showControls = true)
+            }
+            PlayerBackAction.EXIT_PLAYER -> exitPlayer()
+        }
     }
 
     BackHandler {
@@ -252,8 +323,12 @@ fun PlayerScreen(
             onSelect = { lang ->
                 viewModel.selectSubtitle(lang)
                 showSubtitleDialog = false
+                markUserInteraction(showControls = true)
             },
-            onDismiss = { showSubtitleDialog = false }
+            onDismiss = {
+                showSubtitleDialog = false
+                markUserInteraction(showControls = true)
+            }
         )
     }
 
@@ -264,8 +339,12 @@ fun PlayerScreen(
             onSelect = { lang ->
                 viewModel.selectAudioTrack(lang)
                 showAudioDialog = false
+                markUserInteraction(showControls = true)
             },
-            onDismiss = { showAudioDialog = false }
+            onDismiss = {
+                showAudioDialog = false
+                markUserInteraction(showControls = true)
+            }
         )
     }
 
@@ -276,8 +355,12 @@ fun PlayerScreen(
             onSelect = { opt ->
                 viewModel.switchQuality(opt)
                 showQualityDialog = false
+                markUserInteraction(showControls = true)
             },
-            onDismiss = { showQualityDialog = false }
+            onDismiss = {
+                showQualityDialog = false
+                markUserInteraction(showControls = true)
+            }
         )
     }
 
@@ -285,44 +368,78 @@ fun PlayerScreen(
         modifier = modifier
             .fillMaxSize()
             .background(Color.Black)
-            .focusRequester(focusRequester)
-            .onKeyEvent { keyEvent ->
-                if (keyEvent.type == KeyEventType.KeyDown) {
-                    when (keyEvent.nativeKeyEvent.keyCode) {
-                        KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
-                            viewModel.playerManager.togglePlayPause()
-                            areControlsVisible = true
-                            true
-                        }
-                        KeyEvent.KEYCODE_MEDIA_PLAY -> {
-                            viewModel.playerManager.play()
-                            areControlsVisible = true
-                            true
-                        }
-                        KeyEvent.KEYCODE_MEDIA_PAUSE -> {
-                            viewModel.playerManager.pause()
-                            areControlsVisible = true
-                            true
-                        }
-                        KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_MEDIA_REWIND -> {
-                            viewModel.playerManager.seekBack(10_000)
-                            areControlsVisible = true
-                            true
-                        }
-                        KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> {
-                            viewModel.playerManager.seekForward(10_000)
-                            areControlsVisible = true
-                            true
-                        }
-                        else -> false
+            .focusRequester(rootFocusRequester)
+            .focusable()
+            .onPreviewKeyEvent { keyEvent ->
+                if (keyEvent.type != KeyEventType.KeyDown || isLoading || hasError) {
+                    return@onPreviewKeyEvent false
+                }
+                val action = PlayerInteractionPolicy.mapKeyEvent(
+                    keyCode = keyEvent.nativeKeyEvent.keyCode,
+                    controlsVisible = controlsVisible
+                )
+                if (action == null) {
+                    // Keep auto-hide timer fresh while navigating controls with DPAD
+                    if (controlsVisible) {
+                        markUserInteraction(showControls = false)
                     }
-                } else false
+                    return@onPreviewKeyEvent false
+                }
+                when (action) {
+                    PlayerKeyAction.TOGGLE_PLAY_PAUSE -> {
+                        viewModel.playerManager.togglePlayPause()
+                        markUserInteraction(showControls = true)
+                        true
+                    }
+                    PlayerKeyAction.PLAY -> {
+                        viewModel.playerManager.play()
+                        markUserInteraction(showControls = true)
+                        true
+                    }
+                    PlayerKeyAction.PAUSE -> {
+                        viewModel.playerManager.pause()
+                        markUserInteraction(showControls = true)
+                        true
+                    }
+                    PlayerKeyAction.SEEK_BACK -> {
+                        viewModel.playerManager.seekBack(10_000)
+                        markUserInteraction(showControls = true)
+                        true
+                    }
+                    PlayerKeyAction.SEEK_FORWARD -> {
+                        viewModel.playerManager.seekForward(10_000)
+                        markUserInteraction(showControls = true)
+                        true
+                    }
+                    PlayerKeyAction.SHOW_CONTROLS -> {
+                        markUserInteraction(showControls = true)
+                        true
+                    }
+                    PlayerKeyAction.OPEN_SUBTITLES -> {
+                        showSubtitleDialog = true
+                        markUserInteraction(showControls = true)
+                        true
+                    }
+                }
             }
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null
-            ) {
-                areControlsVisible = !areControlsVisible
+            .pointerInput(isLoading, hasError, playerState.isPictureInPicture) {
+                if (isLoading || hasError || playerState.isPictureInPicture) return@pointerInput
+                detectTapGestures(
+                    onTap = {
+                        areControlsVisible = !areControlsVisible
+                        if (areControlsVisible) {
+                            lastInteractionCounter++
+                        }
+                    },
+                    onDoubleTap = { offset ->
+                        if (offset.x < size.width / 2f) {
+                            viewModel.playerManager.seekBack(10_000)
+                        } else {
+                            viewModel.playerManager.seekForward(10_000)
+                        }
+                        markUserInteraction(showControls = true)
+                    }
+                )
             }
     ) {
         // Video View
@@ -428,7 +545,7 @@ fun PlayerScreen(
                     Row(horizontalArrangement = Arrangement.spacedBy(OpenStreamTheme.spacing.medium)) {
                         OpenStreamButton(
                             text = stringResource(R.string.common_close),
-                            onClick = { handleBack() },
+                            onClick = { exitPlayer() },
                             variant = OpenStreamButtonVariant.Outlined
                         )
                         OpenStreamButton(
@@ -447,17 +564,18 @@ fun PlayerScreen(
             }
         }
 
-        // Cinematic Controls Overlay (Hidden when in PiP mode)
+        // Cinematic Controls Overlay (Hidden when in PiP, loading, or error state)
         AnimatedVisibility(
-            visible = PlayerLifecyclePolicy.shouldShowControls(
-                areControlsVisible = areControlsVisible,
-                isInPictureInPicture = playerState.isPictureInPicture
-            ),
+            visible = controlsVisible,
             enter = fadeIn(),
             exit = fadeOut(),
             modifier = Modifier.fillMaxSize()
         ) {
             val movie = (uiState as? UiState.Success<Movie>)?.data
+            val playPauseDescription = stringResource(
+                if (playerState.isPlaying) R.string.content_desc_pause else R.string.content_desc_play
+            )
+            val speedDescription = stringResource(R.string.player_speed)
 
             Box(
                 modifier = Modifier
@@ -481,11 +599,13 @@ fun PlayerScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     IconButton(
-                        onClick = { handleBack() },
+                        onClick = { exitPlayer() },
                         modifier = Modifier
+                            .defaultMinSize(minWidth = 44.dp, minHeight = 44.dp)
                             .size(44.dp)
                             .clip(CircleShape)
                             .background(OpenStreamTheme.colors.surfaceElevated.copy(alpha = 0.8f))
+                            .playerFocusRing(CircleShape)
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
@@ -530,12 +650,13 @@ fun PlayerScreen(
                     IconButton(
                         onClick = {
                             viewModel.playerManager.seekBack(10_000)
-                            areControlsVisible = true
+                            markUserInteraction(showControls = true)
                         },
                         modifier = Modifier
                             .size(54.dp)
                             .clip(CircleShape)
                             .background(OpenStreamTheme.colors.surfaceElevated.copy(alpha = 0.75f))
+                            .playerFocusRing(CircleShape)
                     ) {
                         Icon(
                             imageVector = Icons.Default.FastRewind,
@@ -545,22 +666,27 @@ fun PlayerScreen(
                         )
                     }
 
-                    // Play / Pause Toggle
+                    // Play / Pause Toggle (default DPAD focus target)
                     Box(
                         modifier = Modifier
                             .size(72.dp)
                             .clip(CircleShape)
                             .background(OpenStreamTheme.colors.accent)
                             .border(2.dp, OpenStreamTheme.colors.accent, CircleShape)
-                            .clickable {
+                            .focusRequester(playPauseFocusRequester)
+                            .playerFocusRing(CircleShape, focusedColor = Color.White)
+                            .semantics {
+                                contentDescription = playPauseDescription
+                            }
+                            .clickable(role = Role.Button) {
                                 viewModel.playerManager.togglePlayPause()
-                                areControlsVisible = true
+                                markUserInteraction(showControls = true)
                             },
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = if (playerState.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                            contentDescription = stringResource(R.string.content_desc_play),
+                            contentDescription = null,
                             tint = OpenStreamTheme.colors.background,
                             modifier = Modifier.size(40.dp)
                         )
@@ -570,12 +696,13 @@ fun PlayerScreen(
                     IconButton(
                         onClick = {
                             viewModel.playerManager.seekForward(10_000)
-                            areControlsVisible = true
+                            markUserInteraction(showControls = true)
                         },
                         modifier = Modifier
                             .size(54.dp)
                             .clip(CircleShape)
                             .background(OpenStreamTheme.colors.surfaceElevated.copy(alpha = 0.75f))
+                            .playerFocusRing(CircleShape)
                     ) {
                         Icon(
                             imageVector = Icons.Default.FastForward,
@@ -610,14 +737,17 @@ fun PlayerScreen(
                         onValueChange = { newFraction ->
                             isScrubbing = true
                             scrubProgress = newFraction
-                            areControlsVisible = true
+                            markUserInteraction(showControls = true)
                         },
                         onValueChangeFinished = {
-                            val targetMs = (scrubProgress * duration).toLong()
-                            viewModel.playerManager.seekTo(targetMs)
+                            if (duration > 0L) {
+                                val targetMs = (scrubProgress * duration).toLong()
+                                viewModel.playerManager.seekTo(targetMs)
+                            }
                             isScrubbing = false
-                            areControlsVisible = true
+                            markUserInteraction(showControls = true)
                         },
+                        enabled = duration > 0L,
                         colors = SliderDefaults.colors(
                             thumbColor = OpenStreamTheme.colors.accent,
                             activeTrackColor = OpenStreamTheme.colors.accent,
@@ -639,7 +769,7 @@ fun PlayerScreen(
 
                         // Secondary control actions: Speed, Subtitle, Audio, Quality, PiP
                         Row(
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             // Speed Selector
@@ -652,7 +782,14 @@ fun PlayerScreen(
                                         else -> 1.0f
                                     }
                                     viewModel.setPlaybackSpeed(nextSpeed)
-                                }
+                                    markUserInteraction(showControls = true)
+                                },
+                                modifier = Modifier
+                                    .defaultMinSize(minWidth = 44.dp, minHeight = 44.dp)
+                                    .playerFocusRing(RoundedCornerShape(8.dp))
+                                    .semantics {
+                                        contentDescription = "$speedDescription: ${playerState.playbackSpeed}x"
+                                    }
                             ) {
                                 Text(
                                     text = "${playerState.playbackSpeed}x",
@@ -661,41 +798,63 @@ fun PlayerScreen(
                                 )
                             }
 
-                            // Subtitle selector (if tracks exist)
-                            if (playerState.availableSubtitles.isNotEmpty()) {
-                                IconButton(
-                                    onClick = { showSubtitleDialog = true },
-                                    modifier = Modifier.size(36.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.ClosedCaption,
-                                        contentDescription = stringResource(R.string.player_subtitles),
-                                        tint = if (playerState.selectedSubtitle != null) OpenStreamTheme.colors.accent else OpenStreamTheme.colors.textPrimary,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                }
+                            // Subtitle selector (always accessible; shows empty state when stream has no tracks)
+                            IconButton(
+                                onClick = {
+                                    showSubtitleDialog = true
+                                    markUserInteraction(showControls = true)
+                                },
+                                modifier = Modifier
+                                    .defaultMinSize(minWidth = 44.dp, minHeight = 44.dp)
+                                    .size(44.dp)
+                                    .playerFocusRing(CircleShape)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.ClosedCaption,
+                                    contentDescription = stringResource(R.string.player_subtitles),
+                                    tint = if (playerState.selectedSubtitle != null) {
+                                        OpenStreamTheme.colors.accent
+                                    } else {
+                                        OpenStreamTheme.colors.textPrimary
+                                    },
+                                    modifier = Modifier.size(20.dp)
+                                )
                             }
 
-                            // Audio track selector (if multiple audio tracks exist)
-                            if (playerState.availableAudioTracks.size > 1) {
-                                IconButton(
-                                    onClick = { showAudioDialog = true },
-                                    modifier = Modifier.size(36.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Audiotrack,
-                                        contentDescription = stringResource(R.string.player_audio_tracks),
-                                        tint = OpenStreamTheme.colors.textPrimary,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                }
+                            // Audio track selector (always accessible; shows empty state when no tracks available)
+                            IconButton(
+                                onClick = {
+                                    showAudioDialog = true
+                                    markUserInteraction(showControls = true)
+                                },
+                                modifier = Modifier
+                                    .defaultMinSize(minWidth = 44.dp, minHeight = 44.dp)
+                                    .size(44.dp)
+                                    .playerFocusRing(CircleShape)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Audiotrack,
+                                    contentDescription = stringResource(R.string.player_audio_tracks),
+                                    tint = if (playerState.selectedAudioTrack != null && playerState.availableAudioTracks.size > 1) {
+                                        OpenStreamTheme.colors.accent
+                                    } else {
+                                        OpenStreamTheme.colors.textPrimary
+                                    },
+                                    modifier = Modifier.size(20.dp)
+                                )
                             }
 
                             // Quality selector (if multiple stream variants exist)
                             if (playerState.availableQualities.size > 1) {
                                 IconButton(
-                                    onClick = { showQualityDialog = true },
-                                    modifier = Modifier.size(36.dp)
+                                    onClick = {
+                                        showQualityDialog = true
+                                        markUserInteraction(showControls = true)
+                                    },
+                                    modifier = Modifier
+                                        .defaultMinSize(minWidth = 44.dp, minHeight = 44.dp)
+                                        .size(44.dp)
+                                        .playerFocusRing(CircleShape)
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.HighQuality,
@@ -715,7 +874,10 @@ fun PlayerScreen(
                                             .build()
                                         activity?.enterPictureInPictureMode(pipParams)
                                     },
-                                    modifier = Modifier.size(36.dp)
+                                    modifier = Modifier
+                                        .defaultMinSize(minWidth = 44.dp, minHeight = 44.dp)
+                                        .size(44.dp)
+                                        .playerFocusRing(CircleShape)
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.PictureInPicture,
@@ -744,8 +906,12 @@ fun PlayerScreen(
                                         PlayerLifecyclePolicy.targetOrientationForFullscreenToggle(
                                             currentlyFullscreen = wasFullscreen
                                         )
+                                    markUserInteraction(showControls = true)
                                 },
-                                modifier = Modifier.size(36.dp)
+                                modifier = Modifier
+                                    .defaultMinSize(minWidth = 44.dp, minHeight = 44.dp)
+                                    .size(44.dp)
+                                    .playerFocusRing(CircleShape)
                             ) {
                                 Icon(
                                     imageVector = if (isFullscreen) Icons.Default.FullscreenExit else Icons.Default.Fullscreen,
@@ -779,20 +945,28 @@ private fun SubtitleSelectionDialog(
             )
         },
         text = {
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                item {
-                    TrackOptionRow(
-                        title = stringResource(R.string.player_subtitles_off),
-                        isSelected = selected == null,
-                        onClick = { onSelect(null) }
-                    )
-                }
-                items(available, key = { it.id }) { track ->
-                    TrackOptionRow(
-                        title = track.name,
-                        isSelected = selected?.id == track.id,
-                        onClick = { onSelect(track.language) }
-                    )
+            if (available.isEmpty()) {
+                Text(
+                    text = stringResource(R.string.player_subtitles_empty),
+                    style = OpenStreamTheme.typography.bodyMedium,
+                    color = OpenStreamTheme.colors.textSecondary
+                )
+            } else {
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    item {
+                        TrackOptionRow(
+                            title = stringResource(R.string.player_subtitles_off),
+                            isSelected = selected == null,
+                            onClick = { onSelect(null) }
+                        )
+                    }
+                    items(available, key = { it.id }) { track ->
+                        TrackOptionRow(
+                            title = track.name,
+                            isSelected = selected?.id == track.id,
+                            onClick = { onSelect(track.language) }
+                        )
+                    }
                 }
             }
         },
@@ -823,13 +997,21 @@ private fun AudioTrackSelectionDialog(
             )
         },
         text = {
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(available, key = { it.id }) { track ->
-                    TrackOptionRow(
-                        title = track.name,
-                        isSelected = selected?.id == track.id,
-                        onClick = { onSelect(track.language) }
-                    )
+            if (available.isEmpty()) {
+                Text(
+                    text = stringResource(R.string.player_audio_empty),
+                    style = OpenStreamTheme.typography.bodyMedium,
+                    color = OpenStreamTheme.colors.textSecondary
+                )
+            } else {
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(available, key = { it.id }) { track ->
+                        TrackOptionRow(
+                            title = track.name,
+                            isSelected = selected?.id == track.id,
+                            onClick = { onSelect(track.language) }
+                        )
+                    }
                 }
             }
         },
@@ -886,12 +1068,16 @@ private fun TrackOptionRow(
     isSelected: Boolean,
     onClick: () -> Unit
 ) {
+    val rowShape = RoundedCornerShape(8.dp)
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(8.dp))
+            .defaultMinSize(minHeight = 44.dp)
+            .clip(rowShape)
             .background(if (isSelected) OpenStreamTheme.colors.surfaceElevated else Color.Transparent)
-            .clickable(onClick = onClick)
+            .playerFocusRing(rowShape)
+            .semantics { selected = isSelected }
+            .clickable(role = Role.RadioButton, onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
@@ -910,6 +1096,23 @@ private fun TrackOptionRow(
             )
         }
     }
+}
+
+private fun Modifier.playerFocusRing(
+    shape: Shape,
+    focusedColor: Color? = null
+): Modifier = composed {
+    var isFocused by remember { mutableStateOf(false) }
+    val ringColor = focusedColor ?: OpenStreamTheme.colors.accent
+    this
+        .onFocusChanged { isFocused = it.isFocused }
+        .then(
+            if (isFocused) {
+                Modifier.border(width = 2.dp, color = ringColor, shape = shape)
+            } else {
+                Modifier
+            }
+        )
 }
 
 private fun formatTime(millis: Long): String {

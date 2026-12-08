@@ -102,6 +102,10 @@
     <string name="player_audio_tracks">Audio Tracks</string>
     <string name="player_quality">Stream Quality</string>
     <string name="player_pip_mode">Picture-in-Picture</string>
+    <string name="player_subtitles_empty">No subtitle tracks available for this stream.</string>
+    <string name="player_audio_empty">No selectable audio tracks available for this stream.</string>
+    <string name="player_speed">Playback speed</string>
+    <string name="content_desc_pause">Pause playback</string>
 
     <!-- Offline & Downloads -->
     <string name="library_tab_downloads">Downloads</string>

@@ -261,24 +261,21 @@ class OpenStreamPlayerManager(
                 .buildUpon()
                 .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
                 .build()
-            _playerState.value = _playerState.value.copy(
-                selectedSubtitle = null,
-                availableSubtitles = _playerState.value.availableSubtitles.map { it.copy(isSelected = false) }
-            )
         } else {
             player.trackSelectionParameters = player.trackSelectionParameters
                 .buildUpon()
                 .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
                 .setPreferredTextLanguage(languageCode)
                 .build()
-            val match = _playerState.value.availableSubtitles.firstOrNull { it.language == languageCode }
-            _playerState.value = _playerState.value.copy(
-                selectedSubtitle = match,
-                availableSubtitles = _playerState.value.availableSubtitles.map {
-                    it.copy(isSelected = it.language == languageCode)
-                }
-            )
         }
+        val (updatedTracks, selectedTrack) = PlayerTrackPolicy.applySubtitleSelection(
+            tracks = _playerState.value.availableSubtitles,
+            languageCode = languageCode
+        )
+        _playerState.value = _playerState.value.copy(
+            selectedSubtitle = selectedTrack,
+            availableSubtitles = updatedTracks
+        )
     }
 
     override fun selectAudioTrack(languageCode: String) {
@@ -287,12 +284,13 @@ class OpenStreamPlayerManager(
             .buildUpon()
             .setPreferredAudioLanguage(languageCode)
             .build()
-        val match = _playerState.value.availableAudioTracks.firstOrNull { it.language == languageCode }
+        val (updatedTracks, selectedTrack) = PlayerTrackPolicy.applyAudioSelection(
+            tracks = _playerState.value.availableAudioTracks,
+            languageCode = languageCode
+        )
         _playerState.value = _playerState.value.copy(
-            selectedAudioTrack = match,
-            availableAudioTracks = _playerState.value.availableAudioTracks.map {
-                it.copy(isSelected = it.language == languageCode)
-            }
+            selectedAudioTrack = selectedTrack,
+            availableAudioTracks = updatedTracks
         )
     }
 
@@ -338,8 +336,10 @@ class OpenStreamPlayerManager(
     }
 
     override fun retry() {
+        val currentState = _playerState.value
+        if (currentState.isBuffering && currentState.errorMessage == null) return
         currentMediaUrl?.let { url ->
-            val resumePos = _playerState.value.currentPositionMs
+            val resumePos = currentState.currentPositionMs
             prepareAndPlay(url, resumePos)
         }
     }
