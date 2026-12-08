@@ -16,7 +16,7 @@ import com.openstream.app.core.designsystem.theme.OpenStreamTheme
 import com.openstream.app.core.localization.AppLanguage
 import com.openstream.app.core.localization.AppLocaleManager
 import com.openstream.app.core.navigation.OpenStreamApp
-import java.util.Locale
+import com.openstream.app.core.player.LocalActivity
 
 class MainActivity : ComponentActivity() {
 
@@ -30,19 +30,22 @@ class MainActivity : ComponentActivity() {
             val selectedLanguage by appContainer.userPreferencesRepository.selectedLanguage
                 .collectAsState(initial = AppLanguage.ENGLISH)
 
-            // Dynamic localized configuration context for instant Compose string updates
+            // Preserve live system configuration (orientation, PiP, screen size) while applying locale
+            val baseConfiguration = LocalConfiguration.current
             val currentContext = LocalContext.current
-            val localizedContext = remember(selectedLanguage) {
-                AppLocaleManager.setAppLocale(currentContext, selectedLanguage)
-            }
 
-            val localizedConfiguration = remember(selectedLanguage) {
-                Configuration(localizedContext.resources.configuration).apply {
-                    setLocale(Locale(selectedLanguage.code))
+            val localizedConfiguration = remember(baseConfiguration, selectedLanguage) {
+                Configuration(baseConfiguration).apply {
+                    AppLocaleManager.applyLocaleToConfiguration(this, selectedLanguage)
                 }
             }
 
+            val localizedContext = remember(currentContext, localizedConfiguration) {
+                currentContext.createConfigurationContext(localizedConfiguration)
+            }
+
             CompositionLocalProvider(
+                LocalActivity provides this,
                 LocalContext provides localizedContext,
                 LocalConfiguration provides localizedConfiguration
             ) {

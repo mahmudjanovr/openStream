@@ -18,6 +18,9 @@ import com.openstream.app.domain.repository.MovieCatalogRepository
 import com.openstream.app.domain.repository.MovieDownloadManager
 import com.openstream.app.domain.repository.PlaybackHistoryRepository
 import com.openstream.app.domain.repository.UserProfileRepository
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 
 interface AppContainer {
     val userProfileRepository: UserProfileRepository
@@ -29,9 +32,20 @@ interface AppContainer {
     val catalogCacheManager: CatalogCacheManager
     val networkMonitor: NetworkMonitor
     val appUpdateManager: AppUpdateManager
+
+    /**
+     * Application-container-owned scope for short-lived local persistence writes (e.g., saving
+     * final playback position during ViewModel teardown) that must not be cancelled when a screen
+     * leaves composition.
+     */
+    val persistenceScope: CoroutineScope
 }
 
 class DefaultAppContainer(private val context: Context) : AppContainer {
+
+    override val persistenceScope: CoroutineScope by lazy {
+        CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    }
 
     override val appUpdateManager: AppUpdateManager by lazy {
         AppUpdateManagerImpl(context)

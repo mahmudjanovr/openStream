@@ -305,17 +305,15 @@ fun OpenStreamApp(
                     )
                 ) { backStackEntry ->
                     val movieId = backStackEntry.arguments?.getString("movieId") ?: ""
-                    val context = androidx.compose.ui.platform.LocalContext.current
-                    val playerManager = androidx.compose.runtime.remember {
-                        com.openstream.app.core.player.OpenStreamPlayerManager(context)
-                    }
+                    val playerAppContext = androidx.compose.ui.platform.LocalContext.current.applicationContext
                     val playerViewModel: PlayerViewModel = viewModel(
                         factory = PlayerViewModel.provideFactory(
                             movieId = movieId,
                             catalogRepository = appContainer.movieCatalogRepository,
                             playbackHistoryRepository = appContainer.playbackHistoryRepository,
                             userPreferencesRepository = appContainer.userPreferencesRepository,
-                            playerManager = playerManager
+                            appContext = playerAppContext,
+                            persistenceScope = appContainer.persistenceScope
                         )
                     )
                     PlayerScreen(

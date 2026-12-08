@@ -1,28 +1,33 @@
 package com.openstream.app.feature.player
 
+import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.openstream.app.core.common.UiState
 import com.openstream.app.core.player.OpenStreamPlayerManager
+import com.openstream.app.core.player.PlayerController
 import com.openstream.app.core.player.PlayerState
 import com.openstream.app.core.player.QualityOption
 import com.openstream.app.data.local.UserPreferencesRepository
 import com.openstream.app.domain.model.Movie
 import com.openstream.app.domain.repository.MovieCatalogRepository
 import com.openstream.app.domain.repository.PlaybackHistoryRepository
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.launch
+import kotlin.math.abs
 
 class PlayerViewModel(
     val movieId: String,
     private val catalogRepository: MovieCatalogRepository,
     private val playbackHistoryRepository: PlaybackHistoryRepository,
     private val userPreferencesRepository: UserPreferencesRepository,
-    val playerManager: OpenStreamPlayerManager
+    val playerManager: PlayerController,
+    private val persistenceScope: CoroutineScope? = null
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow<UiState<Movie>>(UiState.Loading)
@@ -31,15 +36,39 @@ class PlayerViewModel(
     val playerState: StateFlow<PlayerState> = playerManager.playerState
 
     private var currentMovie: Movie? = null
+    private var lastSavedPositionMs: Long = -1L
 
     init {
         loadMovieAndStartPlayback()
+        observePeriodicCheckpoints()
+    }
+
+    private fun observePeriodicCheckpoints() {
+        viewModelScope.launch {
+            playerState.collect { state ->
+                if (state.isPlaying && state.currentPositionMs > 0L) {
+                    val delta = if (lastSavedPositionMs < 0L) {
+                        state.currentPositionMs
+                    } else {
+                        abs(state.currentPositionMs - lastSavedPositionMs)
+                    }
+                    if (delta >= CHECKPOINT_INTERVAL_MS) {
+                        saveCurrentProgress()
+                    }
+                }
+            }
+        }
     }
 
     fun loadMovieAndStartPlayback() {
         viewModelScope.launch {
             _uiState.value = UiState.Loading
-            val movie = catalogRepository.getMovieById(movieId).firstOrNull()
+            val movie = try {
+                catalogRepository.getMovieById(movieId).firstOrNull()
+            } catch (t: Throwable) {
+                _uiState.value = UiState.Error(t.message ?: "Failed to load movie.", t)
+                return@launch
+            }
 
             if (movie != null) {
                 currentMovie = movie
@@ -52,8 +81,15 @@ class PlayerViewModel(
                 playerManager.setupAvailableQualities(movie.streams, streamUrl)
 
                 // Retrieve saved position if available
-                val savedPositions = userPreferencesRepository.playbackPositions.firstOrNull() ?: emptyMap()
+                val savedPositions = try {
+                    userPreferencesRepository.playbackPositions.firstOrNull() ?: emptyMap()
+                } catch (_: Throwable) {
+                    emptyMap()
+                }
                 val resumePositionMs = savedPositions[movieId] ?: 0L
+                if (resumePositionMs > 0L) {
+                    lastSavedPositionMs = resumePositionMs
+                }
 
                 playerManager.prepareAndPlay(
                     url = streamUrl,
@@ -73,10 +109,21 @@ class PlayerViewModel(
     fun saveCurrentProgress() {
         val movie = currentMovie ?: return
         val currentPos = playerManager.playerState.value.currentPositionMs
-        if (currentPos > 0) {
-            viewModelScope.launch {
+        if (currentPos <= 0L || currentPos == lastSavedPositionMs) return
+
+        val previousSaved = lastSavedPositionMs
+        lastSavedPositionMs = currentPos
+
+        val targetScope = persistenceScope ?: viewModelScope
+        targetScope.launch {
+            try {
+                // PlaybackHistoryRepository is the single owner for persisting playback position
                 playbackHistoryRepository.recordPlayback(movie, currentPos)
-                userPreferencesRepository.savePlaybackPosition(movie.id, currentPos)
+            } catch (_: Throwable) {
+                // Never crash playback on persistence error; allow subsequent retries
+                if (lastSavedPositionMs == currentPos) {
+                    lastSavedPositionMs = previousSaved
+                }
             }
         }
     }
@@ -112,22 +159,27 @@ class PlayerViewModel(
     }
 
     companion object {
+        const val CHECKPOINT_INTERVAL_MS: Long = 15_000L
+
         fun provideFactory(
             movieId: String,
             catalogRepository: MovieCatalogRepository,
             playbackHistoryRepository: PlaybackHistoryRepository,
             userPreferencesRepository: UserPreferencesRepository,
-            playerManager: OpenStreamPlayerManager
+            appContext: Context,
+            persistenceScope: CoroutineScope
         ): ViewModelProvider.Factory =
             object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")
                 override fun <T : ViewModel> create(modelClass: Class<T>): T {
+                    val playerManager = OpenStreamPlayerManager(appContext.applicationContext)
                     return PlayerViewModel(
-                        movieId,
-                        catalogRepository,
-                        playbackHistoryRepository,
-                        userPreferencesRepository,
-                        playerManager
+                        movieId = movieId,
+                        catalogRepository = catalogRepository,
+                        playbackHistoryRepository = playbackHistoryRepository,
+                        userPreferencesRepository = userPreferencesRepository,
+                        playerManager = playerManager,
+                        persistenceScope = persistenceScope
                     ) as T
                 }
             }

@@ -11,9 +11,12 @@ import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import com.openstream.app.domain.model.MovieStream
+import kotlinx.coroutines.CompletableJob
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -60,33 +63,73 @@ data class PlayerState(
     val errorMessage: String? = null
 )
 
+interface PlayerController {
+    val playerState: StateFlow<PlayerState>
+    fun getCurrentPlayer(): ExoPlayer?
+    fun getOrCreatePlayer(): ExoPlayer
+    fun prepareAndPlay(url: String, startPositionMs: Long = 0L)
+    fun play()
+    fun pause()
+    fun togglePlayPause()
+    fun seekTo(positionMs: Long)
+    fun seekBack(deltaMs: Long = 10_000L)
+    fun seekForward(deltaMs: Long = 10_000L)
+    fun setPlaybackSpeed(speed: Float)
+    fun selectSubtitleTrack(languageCode: String?)
+    fun selectAudioTrack(languageCode: String)
+    fun setupAvailableQualities(streams: List<MovieStream>, currentUrl: String)
+    fun switchStreamQuality(option: QualityOption)
+    fun setPictureInPictureMode(isInPip: Boolean)
+    fun retry()
+    fun release()
+}
+
 class OpenStreamPlayerManager(
-    private val context: Context,
-    private val scope: CoroutineScope = CoroutineScope(Dispatchers.Main)
-) {
+    context: Context,
+    externalScope: CoroutineScope? = null
+) : PlayerController {
+
+    private val appContext: Context = context.applicationContext ?: context
+    private val ownsScope: Boolean = externalScope == null
+    private var ownedScopeJob: CompletableJob? = if (ownsScope) SupervisorJob() else null
+    private var scope: CoroutineScope = externalScope
+        ?: CoroutineScope(ownedScopeJob!! + Dispatchers.Main.immediate)
 
     private var exoPlayer: ExoPlayer? = null
+    private var playerListener: Player.Listener? = null
     private var progressJob: Job? = null
     private var currentMediaUrl: String? = null
+    @Volatile
+    private var isReleased: Boolean = false
 
     private val _playerState = MutableStateFlow(PlayerState())
-    val playerState: StateFlow<PlayerState> = _playerState.asStateFlow()
+    override val playerState: StateFlow<PlayerState> = _playerState.asStateFlow()
+
+    override fun getCurrentPlayer(): ExoPlayer? = exoPlayer
 
     @OptIn(UnstableApi::class)
-    fun getOrCreatePlayer(): ExoPlayer {
+    override fun getOrCreatePlayer(): ExoPlayer {
+        if (isReleased) {
+            isReleased = false
+            if (ownsScope) {
+                val newJob = SupervisorJob()
+                ownedScopeJob = newJob
+                scope = CoroutineScope(newJob + Dispatchers.Main.immediate)
+            }
+        }
         if (exoPlayer == null) {
             val audioAttributes = AudioAttributes.Builder()
                 .setUsage(C.USAGE_MEDIA)
                 .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
                 .build()
 
-            val player = ExoPlayer.Builder(context)
+            val player = ExoPlayer.Builder(appContext)
                 .setSeekBackIncrementMs(10_000)
                 .setSeekForwardIncrementMs(10_000)
                 .setAudioAttributes(audioAttributes, /* handleAudioFocus = */ true)
                 .build()
 
-            player.addListener(object : Player.Listener {
+            val listener = object : Player.Listener {
                 override fun onPlaybackStateChanged(playbackState: Int) {
                     when (playbackState) {
                         Player.STATE_BUFFERING -> {
@@ -144,14 +187,15 @@ class OpenStreamPlayerManager(
                     )
                     stopProgressPolling()
                 }
-            })
-
+            }
+            player.addListener(listener)
+            playerListener = listener
             exoPlayer = player
         }
         return exoPlayer!!
     }
 
-    fun prepareAndPlay(url: String, startPositionMs: Long = 0L) {
+    override fun prepareAndPlay(url: String, startPositionMs: Long) {
         val player = getOrCreatePlayer()
         currentMediaUrl = url
         _playerState.value = _playerState.value.copy(
@@ -169,16 +213,16 @@ class OpenStreamPlayerManager(
         player.playWhenReady = true
     }
 
-    fun play() {
+    override fun play() {
         exoPlayer?.play()
     }
 
-    fun pause() {
+    override fun pause() {
         exoPlayer?.pause()
         updateProgressState()
     }
 
-    fun togglePlayPause() {
+    override fun togglePlayPause() {
         if (exoPlayer?.isPlaying == true) {
             pause()
         } else {
@@ -186,31 +230,31 @@ class OpenStreamPlayerManager(
         }
     }
 
-    fun seekTo(positionMs: Long) {
+    override fun seekTo(positionMs: Long) {
         val player = exoPlayer ?: return
         val clamped = positionMs.coerceIn(0L, player.duration.coerceAtLeast(0L))
         player.seekTo(clamped)
         _playerState.value = _playerState.value.copy(currentPositionMs = clamped)
     }
 
-    fun seekBack(deltaMs: Long = 10_000L) {
+    override fun seekBack(deltaMs: Long) {
         val current = exoPlayer?.currentPosition ?: 0L
         seekTo((current - deltaMs).coerceAtLeast(0L))
     }
 
-    fun seekForward(deltaMs: Long = 10_000L) {
+    override fun seekForward(deltaMs: Long) {
         val player = exoPlayer ?: return
         val current = player.currentPosition
         val duration = player.duration.coerceAtLeast(0L)
         seekTo((current + deltaMs).coerceAtMost(duration))
     }
 
-    fun setPlaybackSpeed(speed: Float) {
+    override fun setPlaybackSpeed(speed: Float) {
         exoPlayer?.setPlaybackSpeed(speed)
         _playerState.value = _playerState.value.copy(playbackSpeed = speed)
     }
 
-    fun selectSubtitleTrack(languageCode: String?) {
+    override fun selectSubtitleTrack(languageCode: String?) {
         val player = exoPlayer ?: return
         if (languageCode == null) {
             player.trackSelectionParameters = player.trackSelectionParameters
@@ -237,7 +281,7 @@ class OpenStreamPlayerManager(
         }
     }
 
-    fun selectAudioTrack(languageCode: String) {
+    override fun selectAudioTrack(languageCode: String) {
         val player = exoPlayer ?: return
         player.trackSelectionParameters = player.trackSelectionParameters
             .buildUpon()
@@ -252,7 +296,7 @@ class OpenStreamPlayerManager(
         )
     }
 
-    fun setupAvailableQualities(streams: List<MovieStream>, currentUrl: String) {
+    override fun setupAvailableQualities(streams: List<MovieStream>, currentUrl: String) {
         if (streams.isEmpty()) return
         val options = streams.map { stream ->
             QualityOption(
@@ -268,7 +312,7 @@ class OpenStreamPlayerManager(
         )
     }
 
-    fun switchStreamQuality(option: QualityOption) {
+    override fun switchStreamQuality(option: QualityOption) {
         val player = exoPlayer ?: return
         if (option.url == currentMediaUrl) return
 
@@ -289,22 +333,34 @@ class OpenStreamPlayerManager(
         )
     }
 
-    fun setPictureInPictureMode(isInPip: Boolean) {
+    override fun setPictureInPictureMode(isInPip: Boolean) {
         _playerState.value = _playerState.value.copy(isPictureInPicture = isInPip)
     }
 
-    fun retry() {
+    override fun retry() {
         currentMediaUrl?.let { url ->
             val resumePos = _playerState.value.currentPositionMs
             prepareAndPlay(url, resumePos)
         }
     }
 
-    fun release() {
+    override fun release() {
+        if (isReleased && exoPlayer == null && progressJob == null) {
+            return
+        }
+        isReleased = true
         stopProgressPolling()
-        exoPlayer?.stop()
-        exoPlayer?.release()
+        exoPlayer?.let { player ->
+            playerListener?.let { player.removeListener(it) }
+            player.stop()
+            player.release()
+        }
+        playerListener = null
         exoPlayer = null
+        if (ownsScope) {
+            ownedScopeJob?.cancel()
+            scope.cancel()
+        }
         _playerState.value = PlayerState()
     }
 

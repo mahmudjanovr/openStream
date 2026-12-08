@@ -1,8 +1,7 @@
 package com.openstream.app.feature.player
 
-import android.app.Activity
 import android.app.PictureInPictureParams
-import android.content.pm.ActivityInfo
+import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.os.Build
 import android.util.Rational
@@ -77,13 +76,16 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.app.PictureInPictureModeChangedInfo
+import androidx.core.util.Consumer
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.media3.common.util.UnstableApi
@@ -95,9 +97,13 @@ import com.openstream.app.core.designsystem.component.OpenStreamBadge
 import com.openstream.app.core.designsystem.component.OpenStreamBadgeVariant
 import com.openstream.app.core.designsystem.component.OpenStreamButton
 import com.openstream.app.core.designsystem.component.OpenStreamButtonVariant
+import com.openstream.app.core.designsystem.component.OpenStreamLoadingIndicator
 import com.openstream.app.core.designsystem.theme.OpenStreamTheme
 import com.openstream.app.core.player.AudioTrack
+import com.openstream.app.core.player.LocalActivity
+import com.openstream.app.core.player.PlayerLifecyclePolicy
 import com.openstream.app.core.player.QualityOption
+import com.openstream.app.core.player.SubtitleStyleColors
 import com.openstream.app.core.player.SubtitleTrack
 import com.openstream.app.domain.model.Movie
 import kotlinx.coroutines.delay
@@ -109,17 +115,31 @@ fun PlayerScreen(
     onNavigateBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val context = LocalContext.current
-    val activity = context as? Activity
+    val activity = LocalActivity.current
     val configuration = LocalConfiguration.current
     val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+
+    val isPipSupported = remember(activity) {
+        activity != null && PlayerLifecyclePolicy.canEnterPictureInPicture(
+            sdkInt = Build.VERSION.SDK_INT,
+            hasPipFeature = activity.packageManager.hasSystemFeature(
+                PackageManager.FEATURE_PICTURE_IN_PICTURE
+            )
+        )
+    }
 
     val uiState by viewModel.uiState.collectAsState()
     val playerState by viewModel.playerState.collectAsState()
 
     var areControlsVisible by remember { mutableStateOf(true) }
+    var isFullscreen by remember { mutableStateOf(isLandscape) }
     var isScrubbing by remember { mutableStateOf(false) }
     var scrubProgress by remember { mutableFloatStateOf(0f) }
+
+    // Keep fullscreen state synchronized with live device orientation changes
+    LaunchedEffect(isLandscape) {
+        isFullscreen = isLandscape
+    }
 
     // Dialog states for Subtitles, Audio, and Quality
     var showSubtitleDialog by remember { mutableStateOf(false) }
@@ -137,15 +157,67 @@ fun PlayerScreen(
         }
     }
 
-    // Lifecycle observer to handle pause/resume and state persistence
-    DisposableEffect(lifecycleOwner) {
+    // Observe Picture-in-Picture mode changes on the hosting Activity
+    DisposableEffect(activity) {
+        if (activity == null) {
+            return@DisposableEffect onDispose {}
+        }
+
+        val initialInPip = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            activity.isInPictureInPictureMode
+        viewModel.setPictureInPictureMode(initialInPip)
+
+        val pipListener = Consumer<PictureInPictureModeChangedInfo> { info ->
+            val inPip = info.isInPictureInPictureMode
+            viewModel.setPictureInPictureMode(inPip)
+            if (!inPip) {
+                areControlsVisible = true
+            }
+        }
+        activity.addOnPictureInPictureModeChangedListener(pipListener)
+
+        onDispose {
+            activity.removeOnPictureInPictureModeChangedListener(pipListener)
+            viewModel.setPictureInPictureMode(false)
+        }
+    }
+
+    // Manage immersive system bars for fullscreen mode and PiP transitions
+    DisposableEffect(activity, isFullscreen, playerState.isPictureInPicture) {
+        val window = activity?.window
+        if (window != null) {
+            val controller = WindowInsetsControllerCompat(window, window.decorView)
+            val hideBars = PlayerLifecyclePolicy.shouldHideSystemBars(
+                isFullscreen = isFullscreen,
+                isInPictureInPicture = playerState.isPictureInPicture
+            )
+            if (hideBars) {
+                controller.systemBarsBehavior =
+                    WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                controller.hide(WindowInsetsCompat.Type.systemBars())
+            } else {
+                controller.show(WindowInsetsCompat.Type.systemBars())
+            }
+        }
+        onDispose {}
+    }
+
+    // Lifecycle observer for PiP-aware pause/stop and clean window/orientation restoration on exit
+    DisposableEffect(lifecycleOwner, activity) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_PAUSE -> {
-                    viewModel.onPausePlayback()
+                    val inPip = (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+                        activity?.isInPictureInPictureMode == true) ||
+                        viewModel.playerState.value.isPictureInPicture
+                    if (PlayerLifecyclePolicy.shouldPauseOnLifecyclePause(inPip)) {
+                        viewModel.onPausePlayback()
+                    }
                 }
                 Lifecycle.Event.ON_STOP -> {
-                    viewModel.saveCurrentProgress()
+                    if (PlayerLifecyclePolicy.shouldPauseOnLifecycleStop()) {
+                        viewModel.onPausePlayback()
+                    }
                 }
                 else -> {}
             }
@@ -154,13 +226,17 @@ fun PlayerScreen(
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
             viewModel.saveCurrentProgress()
-            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            activity?.window?.let { window ->
+                WindowInsetsControllerCompat(window, window.decorView)
+                    .show(WindowInsetsCompat.Type.systemBars())
+            }
+            activity?.requestedOrientation = PlayerLifecyclePolicy.orientationOnPlayerExit()
         }
     }
 
     fun handleBack() {
         viewModel.saveCurrentProgress()
-        activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        activity?.requestedOrientation = PlayerLifecyclePolicy.orientationOnPlayerExit()
         onNavigateBack()
     }
 
@@ -261,26 +337,44 @@ fun PlayerScreen(
                     )
                     keepScreenOn = true
 
-                    // High contrast cinematic subtitle styling
+                    // High contrast cinematic subtitle styling using Android ARGB color ints
                     val captionStyle = CaptionStyleCompat(
-                        Color.White.hashCode(),
-                        Color(0xB3000000).hashCode(),
-                        Color.Transparent.hashCode(),
+                        SubtitleStyleColors.foregroundArgb,
+                        SubtitleStyleColors.backgroundArgb,
+                        SubtitleStyleColors.windowArgb,
                         CaptionStyleCompat.EDGE_TYPE_OUTLINE,
-                        Color.Black.hashCode(),
+                        SubtitleStyleColors.edgeArgb,
                         null
                     )
                     subtitleView?.setStyle(captionStyle)
                 }
             },
             update = { playerView ->
-                playerView.player = viewModel.playerManager.getOrCreatePlayer()
+                val activePlayer = viewModel.playerManager.getCurrentPlayer()
+                if (playerView.player !== activePlayer) {
+                    playerView.player = activePlayer
+                }
+            },
+            onRelease = { playerView ->
+                playerView.player = null
             },
             modifier = Modifier.fillMaxSize()
         )
 
+        // Initial movie loading overlay
+        if (uiState is UiState.Loading) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.7f)),
+                contentAlignment = Alignment.Center
+            ) {
+                OpenStreamLoadingIndicator(message = stringResource(R.string.common_loading))
+            }
+        }
+
         // Buffering Indicator
-        if (playerState.isBuffering) {
+        if (uiState is UiState.Success && playerState.isBuffering) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -303,8 +397,10 @@ fun PlayerScreen(
             }
         }
 
-        // Error Overlay
-        playerState.errorMessage?.let { _ ->
+        // Load Error or Playback Error Overlay
+        val loadErrorState = uiState as? UiState.Error
+        val playbackErrorMessage = playerState.errorMessage
+        if (loadErrorState != null || uiState is UiState.Empty || playbackErrorMessage != null) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -322,23 +418,41 @@ fun PlayerScreen(
                         color = OpenStreamTheme.colors.textPrimary
                     )
                     Text(
-                        text = stringResource(R.string.player_error_desc),
+                        text = loadErrorState?.message?.takeIf { it.isNotBlank() }
+                            ?: playbackErrorMessage?.takeIf { it.isNotBlank() }
+                            ?: stringResource(R.string.player_error_desc),
                         style = OpenStreamTheme.typography.bodyMedium,
                         color = OpenStreamTheme.colors.textSecondary
                     )
                     Spacer(modifier = Modifier.height(OpenStreamTheme.spacing.small))
-                    OpenStreamButton(
-                        text = stringResource(R.string.player_retry),
-                        onClick = { viewModel.retryPlayback() },
-                        variant = OpenStreamButtonVariant.Primary
-                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(OpenStreamTheme.spacing.medium)) {
+                        OpenStreamButton(
+                            text = stringResource(R.string.common_close),
+                            onClick = { handleBack() },
+                            variant = OpenStreamButtonVariant.Outlined
+                        )
+                        OpenStreamButton(
+                            text = stringResource(R.string.player_retry),
+                            onClick = {
+                                if (loadErrorState != null || uiState is UiState.Empty) {
+                                    viewModel.loadMovieAndStartPlayback()
+                                } else {
+                                    viewModel.retryPlayback()
+                                }
+                            },
+                            variant = OpenStreamButtonVariant.Primary
+                        )
+                    }
                 }
             }
         }
 
         // Cinematic Controls Overlay (Hidden when in PiP mode)
         AnimatedVisibility(
-            visible = areControlsVisible && !playerState.isPictureInPicture,
+            visible = PlayerLifecyclePolicy.shouldShowControls(
+                areControlsVisible = areControlsVisible,
+                isInPictureInPicture = playerState.isPictureInPicture
+            ),
             enter = fadeIn(),
             exit = fadeOut(),
             modifier = Modifier.fillMaxSize()
@@ -593,7 +707,7 @@ fun PlayerScreen(
                             }
 
                             // Picture-in-Picture Button
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                            if (isPipSupported && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                                 IconButton(
                                     onClick = {
                                         val pipParams = PictureInPictureParams.Builder()
@@ -624,18 +738,17 @@ fun PlayerScreen(
 
                             IconButton(
                                 onClick = {
-                                    activity?.let { act ->
-                                        act.requestedOrientation = if (isLandscape) {
-                                            ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-                                        } else {
-                                            ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-                                        }
-                                    }
+                                    val wasFullscreen = isFullscreen
+                                    isFullscreen = !wasFullscreen
+                                    activity?.requestedOrientation =
+                                        PlayerLifecyclePolicy.targetOrientationForFullscreenToggle(
+                                            currentlyFullscreen = wasFullscreen
+                                        )
                                 },
                                 modifier = Modifier.size(36.dp)
                             ) {
                                 Icon(
-                                    imageVector = if (isLandscape) Icons.Default.FullscreenExit else Icons.Default.Fullscreen,
+                                    imageVector = if (isFullscreen) Icons.Default.FullscreenExit else Icons.Default.Fullscreen,
                                     contentDescription = stringResource(R.string.player_fullscreen),
                                     tint = OpenStreamTheme.colors.textPrimary,
                                     modifier = Modifier.size(24.dp)
