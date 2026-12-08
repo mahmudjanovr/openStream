@@ -90,6 +90,9 @@ class DiscoverViewModel(
                 Genre.SCIFI_HORROR -> movie.genre.contains("Sci-Fi", ignoreCase = true) || movie.genre.contains("Horror", ignoreCase = true)
                 Genre.COMEDY -> movie.genre.contains("Comedy", ignoreCase = true)
                 Genre.DRAMA -> movie.genre.contains("Drama", ignoreCase = true)
+                Genre.ACTION -> movie.genre.contains("Action", ignoreCase = true)
+                Genre.ANIMATION -> movie.genre.contains("Animation", ignoreCase = true)
+                Genre.THRILLER -> movie.genre.contains("Thriller", ignoreCase = true)
             }
 
             // Era filter

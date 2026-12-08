@@ -414,7 +414,7 @@ private fun MovieDetailContent(
                                         .padding(horizontal = 14.dp, vertical = 8.dp)
                                 ) {
                                     Text(
-                                        text = provider.providerName,
+                                        text = provider.name,
                                         style = OpenStreamTheme.typography.labelMedium,
                                         color = OpenStreamTheme.colors.accent
                                     )
@@ -444,14 +444,14 @@ private fun MovieDetailContent(
                                     horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
                                     Text(
-                                        text = "E${ep.episodeNumber}: ${ep.title}",
+                                        text = "E${ep.episodeNumber}: ${ep.name}",
                                         style = OpenStreamTheme.typography.bodyMedium,
                                         color = OpenStreamTheme.colors.textSecondary,
                                         modifier = Modifier.weight(1f)
                                     )
-                                    if (ep.durationMinutes != null) {
+                                    if (ep.runtimeMinutes != null) {
                                         Text(
-                                            text = "${ep.durationMinutes}m",
+                                            text = "${ep.runtimeMinutes}m",
                                             style = OpenStreamTheme.typography.bodySmall,
                                             color = OpenStreamTheme.colors.accent
                                         )

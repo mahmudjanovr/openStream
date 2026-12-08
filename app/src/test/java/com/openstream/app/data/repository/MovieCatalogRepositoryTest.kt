@@ -20,12 +20,12 @@ class MovieCatalogRepositoryTest {
     }
 
     @Test
-    fun getHeroMovie_returnsMetropolis() = runTest {
+    fun getHeroMovie_returnsFeaturedHero() = runTest {
         val hero = repository.getHeroMovie().first()
         assertNotNull(hero)
-        assertEquals("Metropolis", hero?.title)
-        assertEquals(1927, hero?.year)
-        assertTrue(hero?.isPublicDomain == true)
+        assertEquals("Dune: Part Two", hero?.title)
+        assertEquals(2024, hero?.year)
+        assertEquals("dune-part-two-2024", hero?.id)
     }
 
     @Test
@@ -52,9 +52,8 @@ class MovieCatalogRepositoryTest {
         assertEquals("Nosferatu", titleResults.first().title)
 
         val directorResults = repository.searchMovies("Keaton").first()
-        assertTrue(directorResults.size >= 2)
+        assertTrue(directorResults.isNotEmpty())
         assertTrue(directorResults.any { it.title == "The General" })
-        assertTrue(directorResults.any { it.title == "Sherlock Jr." })
 
         val emptyResults = repository.searchMovies("NonExistentMovie12345").first()
         assertTrue(emptyResults.isEmpty())

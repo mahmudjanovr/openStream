@@ -51,7 +51,7 @@ class HomeViewModelTest {
         assertTrue(data.nowPlayingMovies.isNotEmpty())
         assertTrue(data.upcomingMovies.isNotEmpty())
         assertTrue(data.topRatedMovies.isNotEmpty())
-        assertTrue(data.tvSeries.isNotEmpty())
+        assertTrue(data.popularTvSeries.isNotEmpty())
         assertTrue(data.classicCinema.isNotEmpty())
         assertTrue(data.continueWatching.isNotEmpty())
         assertTrue(data.collections.isNotEmpty())
