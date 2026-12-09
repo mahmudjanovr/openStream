@@ -352,7 +352,7 @@ private fun MovieDetailContent(
         contentPadding = PaddingValues(bottom = 32.dp)
     ) {
         // Responsive Cinematic Backdrop & Overlapping Poster Header
-        item {
+        item(key = "detail_hero", contentType = "detail_hero") {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -407,7 +407,7 @@ private fun MovieDetailContent(
         }
 
         // Movie Information & Badges
-        item {
+        item(key = "detail_body", contentType = "detail_body") {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -747,7 +747,7 @@ private fun MovieDetailContent(
         }
 
         // Similar / Related Titles Section
-        item {
+        item(key = "detail_related", contentType = "detail_related") {
             val relatedMovies = remember(movie.id, data.relatedMovies) {
                 filterRelatedMovies(movie.id, data.relatedMovies)
             }

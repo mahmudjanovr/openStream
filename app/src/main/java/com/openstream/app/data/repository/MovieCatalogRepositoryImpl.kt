@@ -1,5 +1,6 @@
 package com.openstream.app.data.repository
 
+import com.openstream.app.data.local.BoundedLruCache
 import com.openstream.app.data.local.CatalogCacheManager
 import com.openstream.app.data.local.UserPreferencesRepository
 import com.openstream.app.data.remote.api.ArchiveApiService
@@ -19,6 +20,7 @@ import com.openstream.app.domain.model.MovieStream
 import com.openstream.app.domain.model.WatchProvider
 import com.openstream.app.domain.repository.MovieCatalogRepository
 import com.openstream.app.domain.repository.MovieDownloadManager
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -37,16 +39,72 @@ class MovieCatalogRepositoryImpl(
     private val tvMazeApiService: TvMazeApiService = NetworkClient.tvMazeApiService,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val downloadManager: MovieDownloadManager? = null,
-    private val cacheManager: CatalogCacheManager? = null
+    private val cacheManager: CatalogCacheManager? = null,
+    private val feedCacheTtlMs: Long = DEFAULT_FEED_CACHE_TTL_MS,
+    private val clockMs: () -> Long = { System.currentTimeMillis() },
+    maxMovieCacheEntries: Int = MAX_MOVIE_CACHE_ENTRIES,
+    maxDetailsCacheEntries: Int = MAX_DETAILS_CACHE_ENTRIES
 ) : MovieCatalogRepository {
 
-    // In-memory caches
-    private val movieCache = ConcurrentHashMap<String, Movie>()
-    private val detailsCache = ConcurrentHashMap<String, MovieDetails>()
+    private data class TimedFeedEntry(
+        val movies: List<Movie>,
+        val cachedAtMs: Long
+    )
+
+    // Bounded in-memory LRU caches
+    private val movieCache = BoundedLruCache<String, Movie>(maxMovieCacheEntries)
+    private val detailsCache = BoundedLruCache<String, MovieDetails>(maxDetailsCacheEntries)
+
+    // Feed TTL cache + concurrent in-flight request deduplication
+    private val feedCache = ConcurrentHashMap<String, TimedFeedEntry>()
+    private val inFlightFeedRequests = ConcurrentHashMap<String, CompletableDeferred<List<Movie>>>()
 
     private val fallbackSearches = MutableStateFlow(
         listOf("Dune", "Oppenheimer", "Spider-Man", "Metropolis", "Keaton", "Shōgun", "Batman")
     )
+
+    internal fun movieCacheSize(): Int = movieCache.size()
+    internal fun detailsCacheSize(): Int = detailsCache.size()
+    internal fun isMovieCached(id: String): Boolean = movieCache.containsKey(id)
+    internal fun isDetailsCached(id: String): Boolean = detailsCache.containsKey(id)
+
+    private suspend fun fetchFeedWithCache(
+        cacheKey: String,
+        fetcher: suspend () -> List<Movie>
+    ): List<Movie> {
+        val now = clockMs()
+        val cached = feedCache[cacheKey]
+        if (cached != null && (now - cached.cachedAtMs) < feedCacheTtlMs) {
+            return cached.movies
+        }
+
+        val newDeferred = CompletableDeferred<List<Movie>>()
+        val existing = inFlightFeedRequests.putIfAbsent(cacheKey, newDeferred)
+        if (existing != null) {
+            return existing.await()
+        }
+
+        return try {
+            val fresh = withContext(ioDispatcher) { fetcher() }
+            if (fresh.isNotEmpty()) {
+                fresh.forEach { movieCache[it.id] = it }
+                feedCache[cacheKey] = TimedFeedEntry(movies = fresh, cachedAtMs = clockMs())
+            }
+            newDeferred.complete(fresh)
+            fresh
+        } catch (t: Throwable) {
+            newDeferred.completeExceptionally(t)
+            throw t
+        } finally {
+            inFlightFeedRequests.remove(cacheKey, newDeferred)
+        }
+    }
+
+    companion object {
+        const val DEFAULT_FEED_CACHE_TTL_MS: Long = 5 * 60 * 1000L // 5 minutes
+        const val MAX_MOVIE_CACHE_ENTRIES: Int = 300
+        const val MAX_DETAILS_CACHE_ENTRIES: Int = 100
+    }
 
     // Curated public-domain cinema dataset with verified streaming URLs
     private val classicCinemaList: List<Movie> = listOf(
@@ -695,13 +753,12 @@ class MovieCatalogRepositoryImpl(
             try {
                 val apiKey = NetworkClient.resolveTmdbApiKey()
                 if (apiKey.isNotBlank()) {
-                    val response = withContext(ioDispatcher) {
-                        tmdbApiService.getTrendingMovies(apiKey = apiKey, page = 1)
+                    val remote = fetchFeedWithCache("tmdb:trending:movie") {
+                        val response = tmdbApiService.getTrendingMovies(apiKey = apiKey, page = 1)
+                        response.results.map { TmdbMovieMapper.mapDtoToMovie(it, "movie") }.take(10)
                     }
-                    val remote = response.results.map { TmdbMovieMapper.mapDtoToMovie(it, "movie") }
                     if (remote.isNotEmpty()) {
-                        remote.forEach { movieCache[it.id] = it }
-                        emit(remote.take(10))
+                        emit(remote)
                     }
                 }
             } catch (_: Exception) {
@@ -716,13 +773,12 @@ class MovieCatalogRepositoryImpl(
             try {
                 val apiKey = NetworkClient.resolveTmdbApiKey()
                 if (apiKey.isNotBlank()) {
-                    val response = withContext(ioDispatcher) {
-                        tmdbApiService.getPopularMovies(apiKey = apiKey, page = 1)
+                    val remote = fetchFeedWithCache("tmdb:popular:movie") {
+                        val response = tmdbApiService.getPopularMovies(apiKey = apiKey, page = 1)
+                        response.results.map { TmdbMovieMapper.mapDtoToMovie(it, "movie") }.take(10)
                     }
-                    val remote = response.results.map { TmdbMovieMapper.mapDtoToMovie(it, "movie") }
                     if (remote.isNotEmpty()) {
-                        remote.forEach { movieCache[it.id] = it }
-                        emit(remote.take(10))
+                        emit(remote)
                     }
                 }
             } catch (_: Exception) {
@@ -736,13 +792,12 @@ class MovieCatalogRepositoryImpl(
             try {
                 val apiKey = NetworkClient.resolveTmdbApiKey()
                 if (apiKey.isNotBlank()) {
-                    val response = withContext(ioDispatcher) {
-                        tmdbApiService.getNowPlayingMovies(apiKey = apiKey, page = 1)
+                    val remote = fetchFeedWithCache("tmdb:now_playing:movie") {
+                        val response = tmdbApiService.getNowPlayingMovies(apiKey = apiKey, page = 1)
+                        response.results.map { TmdbMovieMapper.mapDtoToMovie(it, "movie") }.take(10)
                     }
-                    val remote = response.results.map { TmdbMovieMapper.mapDtoToMovie(it, "movie") }
                     if (remote.isNotEmpty()) {
-                        remote.forEach { movieCache[it.id] = it }
-                        emit(remote.take(10))
+                        emit(remote)
                     }
                 }
             } catch (_: Exception) {
@@ -760,13 +815,12 @@ class MovieCatalogRepositoryImpl(
             try {
                 val apiKey = NetworkClient.resolveTmdbApiKey()
                 if (apiKey.isNotBlank()) {
-                    val response = withContext(ioDispatcher) {
-                        tmdbApiService.getUpcomingMovies(apiKey = apiKey, page = 1)
+                    val remote = fetchFeedWithCache("tmdb:upcoming:movie") {
+                        val response = tmdbApiService.getUpcomingMovies(apiKey = apiKey, page = 1)
+                        response.results.map { TmdbMovieMapper.mapDtoToMovie(it, "movie") }.take(10)
                     }
-                    val remote = response.results.map { TmdbMovieMapper.mapDtoToMovie(it, "movie") }
                     if (remote.isNotEmpty()) {
-                        remote.forEach { movieCache[it.id] = it }
-                        emit(remote.take(10))
+                        emit(remote)
                     }
                 }
             } catch (_: Exception) {
@@ -781,13 +835,12 @@ class MovieCatalogRepositoryImpl(
             try {
                 val apiKey = NetworkClient.resolveTmdbApiKey()
                 if (apiKey.isNotBlank()) {
-                    val response = withContext(ioDispatcher) {
-                        tmdbApiService.getTopRatedMovies(apiKey = apiKey, page = 1)
+                    val remote = fetchFeedWithCache("tmdb:top_rated:movie") {
+                        val response = tmdbApiService.getTopRatedMovies(apiKey = apiKey, page = 1)
+                        response.results.map { TmdbMovieMapper.mapDtoToMovie(it, "movie") }.take(10)
                     }
-                    val remote = response.results.map { TmdbMovieMapper.mapDtoToMovie(it, "movie") }
                     if (remote.isNotEmpty()) {
-                        remote.forEach { movieCache[it.id] = it }
-                        emit(remote.take(10))
+                        emit(remote)
                     }
                 }
             } catch (_: Exception) {
@@ -801,12 +854,11 @@ class MovieCatalogRepositoryImpl(
             emit(tvSeriesList)
             // Query real live TVmaze shows (Requires zero API keys!)
             try {
-                val shows = withContext(ioDispatcher) {
-                    tvMazeApiService.getShows(page = 0)
+                val mappedShows = fetchFeedWithCache("tvmaze:popular:tv") {
+                    val shows = tvMazeApiService.getShows(page = 0)
+                    shows.take(12).map { TvMazeMovieMapper.mapShowToMovie(it) }
                 }
-                val mappedShows = shows.take(12).map { TvMazeMovieMapper.mapShowToMovie(it) }
                 if (mappedShows.isNotEmpty()) {
-                    mappedShows.forEach { movieCache[it.id] = it }
                     emit(mappedShows)
                 }
             } catch (_: Exception) {

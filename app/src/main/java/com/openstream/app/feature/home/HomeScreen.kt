@@ -126,7 +126,7 @@ private fun HomeContent(
         contentPadding = PaddingValues(bottom = 24.dp)
     ) {
         // 1. Featured Movie Hero Section
-        item {
+        item(key = "home_hero", contentType = "hero_banner") {
             data.heroMovie?.let { hero ->
                 HomeHeroBanner(
                     movie = hero,
@@ -139,7 +139,7 @@ private fun HomeContent(
 
         // Continue Watching (if user has active playback progress)
         if (data.continueWatching.isNotEmpty()) {
-            item {
+            item(key = "section_continue_watching", contentType = "movie_rail_landscape") {
                 Column(modifier = Modifier.padding(top = OpenStreamTheme.spacing.sectionSpacing)) {
                     OpenStreamSectionHeader(
                         title = stringResource(R.string.home_section_continue),
@@ -150,7 +150,7 @@ private fun HomeContent(
                         contentPadding = PaddingValues(horizontal = OpenStreamTheme.spacing.medium),
                         horizontalArrangement = Arrangement.spacedBy(OpenStreamTheme.spacing.medium)
                     ) {
-                        items(data.continueWatching, key = { "continue_${it.id}" }) { movie ->
+                        items(data.continueWatching, key = { "continue_${it.id}" }, contentType = { "landscape_card" }) { movie ->
                             OpenStreamMovieCard(
                                 movie = movie,
                                 onClick = { onMovieClick(movie) },
@@ -166,7 +166,7 @@ private fun HomeContent(
 
         // 2. Trending Now (with Luxury Gold Rank Badges)
         if (data.trendingMovies.isNotEmpty()) {
-            item {
+            item(key = "section_trending", contentType = "movie_rail_ranked") {
                 Column(modifier = Modifier.padding(top = OpenStreamTheme.spacing.sectionSpacing)) {
                     OpenStreamSectionHeader(
                         title = stringResource(R.string.home_section_trending),
@@ -177,7 +177,7 @@ private fun HomeContent(
                         contentPadding = PaddingValues(horizontal = OpenStreamTheme.spacing.medium),
                         horizontalArrangement = Arrangement.spacedBy(OpenStreamTheme.spacing.medium)
                     ) {
-                        itemsIndexed(data.trendingMovies, key = { _, movie -> "trending_${movie.id}" }) { index, movie ->
+                        itemsIndexed(data.trendingMovies, key = { _, movie -> "trending_${movie.id}" }, contentType = { _, _ -> "ranked_card" }) { index, movie ->
                             Box {
                                 OpenStreamMovieCard(
                                     movie = movie,
@@ -211,7 +211,7 @@ private fun HomeContent(
 
         // 3. Popular Movies
         if (data.popularMovies.isNotEmpty()) {
-            item {
+            item(key = "section_popular_movies", contentType = "movie_rail_portrait") {
                 Column(modifier = Modifier.padding(top = OpenStreamTheme.spacing.sectionSpacing)) {
                     OpenStreamSectionHeader(
                         title = stringResource(R.string.home_section_popular_movies),
@@ -222,7 +222,7 @@ private fun HomeContent(
                         contentPadding = PaddingValues(horizontal = OpenStreamTheme.spacing.medium),
                         horizontalArrangement = Arrangement.spacedBy(OpenStreamTheme.spacing.medium)
                     ) {
-                        items(data.popularMovies, key = { "popular_${it.id}" }) { movie ->
+                        items(data.popularMovies, key = { "popular_${it.id}" }, contentType = { "portrait_card" }) { movie ->
                             OpenStreamMovieCard(
                                 movie = movie,
                                 onClick = { onMovieClick(movie) },
@@ -237,7 +237,7 @@ private fun HomeContent(
 
         // 4. Now Playing in Cinemas
         if (data.nowPlayingMovies.isNotEmpty()) {
-            item {
+            item(key = "section_now_playing", contentType = "movie_rail_portrait") {
                 Column(modifier = Modifier.padding(top = OpenStreamTheme.spacing.sectionSpacing)) {
                     OpenStreamSectionHeader(
                         title = stringResource(R.string.home_section_now_playing),
@@ -248,7 +248,7 @@ private fun HomeContent(
                         contentPadding = PaddingValues(horizontal = OpenStreamTheme.spacing.medium),
                         horizontalArrangement = Arrangement.spacedBy(OpenStreamTheme.spacing.medium)
                     ) {
-                        items(data.nowPlayingMovies, key = { "now_${it.id}" }) { movie ->
+                        items(data.nowPlayingMovies, key = { "now_${it.id}" }, contentType = { "portrait_card" }) { movie ->
                             OpenStreamMovieCard(
                                 movie = movie,
                                 onClick = { onMovieClick(movie) },
@@ -263,7 +263,7 @@ private fun HomeContent(
 
         // 5. Recently Released (2020–2026)
         if (data.recentlyReleased.isNotEmpty()) {
-            item {
+            item(key = "section_recently_released", contentType = "movie_rail_portrait") {
                 Column(modifier = Modifier.padding(top = OpenStreamTheme.spacing.sectionSpacing)) {
                     OpenStreamSectionHeader(
                         title = stringResource(R.string.home_section_recently_released),
@@ -274,7 +274,7 @@ private fun HomeContent(
                         contentPadding = PaddingValues(horizontal = OpenStreamTheme.spacing.medium),
                         horizontalArrangement = Arrangement.spacedBy(OpenStreamTheme.spacing.medium)
                     ) {
-                        items(data.recentlyReleased, key = { "recent_${it.id}" }) { movie ->
+                        items(data.recentlyReleased, key = { "recent_${it.id}" }, contentType = { "portrait_card" }) { movie ->
                             OpenStreamMovieCard(
                                 movie = movie,
                                 onClick = { onMovieClick(movie) },
@@ -289,7 +289,7 @@ private fun HomeContent(
 
         // 6. Upcoming Movies
         if (data.upcomingMovies.isNotEmpty()) {
-            item {
+            item(key = "section_upcoming", contentType = "movie_rail_portrait") {
                 Column(modifier = Modifier.padding(top = OpenStreamTheme.spacing.sectionSpacing)) {
                     OpenStreamSectionHeader(
                         title = stringResource(R.string.home_section_upcoming),
@@ -300,7 +300,7 @@ private fun HomeContent(
                         contentPadding = PaddingValues(horizontal = OpenStreamTheme.spacing.medium),
                         horizontalArrangement = Arrangement.spacedBy(OpenStreamTheme.spacing.medium)
                     ) {
-                        items(data.upcomingMovies, key = { "upcoming_${it.id}" }) { movie ->
+                        items(data.upcomingMovies, key = { "upcoming_${it.id}" }, contentType = { "portrait_card" }) { movie ->
                             OpenStreamMovieCard(
                                 movie = movie,
                                 onClick = { onMovieClick(movie) },
@@ -315,7 +315,7 @@ private fun HomeContent(
 
         // 7. Top Rated Masterpieces
         if (data.topRatedMovies.isNotEmpty()) {
-            item {
+            item(key = "section_top_rated", contentType = "movie_rail_portrait") {
                 Column(modifier = Modifier.padding(top = OpenStreamTheme.spacing.sectionSpacing)) {
                     OpenStreamSectionHeader(
                         title = stringResource(R.string.home_section_top_rated),
@@ -326,7 +326,7 @@ private fun HomeContent(
                         contentPadding = PaddingValues(horizontal = OpenStreamTheme.spacing.medium),
                         horizontalArrangement = Arrangement.spacedBy(OpenStreamTheme.spacing.medium)
                     ) {
-                        items(data.topRatedMovies, key = { "top_${it.id}" }) { movie ->
+                        items(data.topRatedMovies, key = { "top_${it.id}" }, contentType = { "portrait_card" }) { movie ->
                             OpenStreamMovieCard(
                                 movie = movie,
                                 onClick = { onMovieClick(movie) },
@@ -341,7 +341,7 @@ private fun HomeContent(
 
         // 8. Popular TV Series (Powered by TVmaze & TMDB)
         if (data.popularTvSeries.isNotEmpty()) {
-            item {
+            item(key = "section_popular_tv", contentType = "movie_rail_portrait") {
                 Column(modifier = Modifier.padding(top = OpenStreamTheme.spacing.sectionSpacing)) {
                     OpenStreamSectionHeader(
                         title = stringResource(R.string.home_section_popular_tv),
@@ -352,7 +352,7 @@ private fun HomeContent(
                         contentPadding = PaddingValues(horizontal = OpenStreamTheme.spacing.medium),
                         horizontalArrangement = Arrangement.spacedBy(OpenStreamTheme.spacing.medium)
                     ) {
-                        items(data.popularTvSeries, key = { "tv_${it.id}" }) { movie ->
+                        items(data.popularTvSeries, key = { "tv_${it.id}" }, contentType = { "portrait_card" }) { movie ->
                             OpenStreamMovieCard(
                                 movie = movie,
                                 onClick = { onMovieClick(movie) },
@@ -367,7 +367,7 @@ private fun HomeContent(
 
         // 9. Classic Cinema (Verified Direct Streams from Internet Archive)
         if (data.classicCinema.isNotEmpty()) {
-            item {
+            item(key = "section_classic_cinema", contentType = "movie_rail_portrait") {
                 Column(modifier = Modifier.padding(top = OpenStreamTheme.spacing.sectionSpacing)) {
                     OpenStreamSectionHeader(
                         title = stringResource(R.string.home_section_classic_cinema),
@@ -378,7 +378,7 @@ private fun HomeContent(
                         contentPadding = PaddingValues(horizontal = OpenStreamTheme.spacing.medium),
                         horizontalArrangement = Arrangement.spacedBy(OpenStreamTheme.spacing.medium)
                     ) {
-                        items(data.classicCinema, key = { "classic_${it.id}" }) { movie ->
+                        items(data.classicCinema, key = { "classic_${it.id}" }, contentType = { "portrait_card" }) { movie ->
                             OpenStreamMovieCard(
                                 movie = movie,
                                 onClick = { onMovieClick(movie) },
@@ -392,7 +392,7 @@ private fun HomeContent(
         }
 
         // Curated Collections
-        items(data.collections, key = { "collection_${it.id}" }) { category ->
+        items(data.collections, key = { "collection_${it.id}" }, contentType = { "movie_rail_portrait" }) { category ->
             Column(modifier = Modifier.padding(top = OpenStreamTheme.spacing.sectionSpacing)) {
                 OpenStreamSectionHeader(
                     title = category.title,
@@ -403,7 +403,7 @@ private fun HomeContent(
                     contentPadding = PaddingValues(horizontal = OpenStreamTheme.spacing.medium),
                     horizontalArrangement = Arrangement.spacedBy(OpenStreamTheme.spacing.medium)
                 ) {
-                    items(category.movies, key = { "coll_${category.id}_${it.id}" }) { movie ->
+                    items(category.movies, key = { "coll_${category.id}_${it.id}" }, contentType = { "portrait_card" }) { movie ->
                         OpenStreamMovieCard(
                             movie = movie,
                             onClick = { onMovieClick(movie) },
@@ -418,7 +418,7 @@ private fun HomeContent(
         // Recommendations Engine
         data.recommendations?.let { rails ->
             if (rails.recommendedForYou.isNotEmpty()) {
-                item {
+                item(key = "section_recommended_for_you", contentType = "movie_rail_portrait") {
                     Column(modifier = Modifier.padding(top = OpenStreamTheme.spacing.sectionSpacing)) {
                         OpenStreamSectionHeader(
                             title = stringResource(R.string.home_section_recommended_for_you),
@@ -429,7 +429,7 @@ private fun HomeContent(
                             contentPadding = PaddingValues(horizontal = OpenStreamTheme.spacing.medium),
                             horizontalArrangement = Arrangement.spacedBy(OpenStreamTheme.spacing.medium)
                         ) {
-                            items(rails.recommendedForYou, key = { "rec_${it.id}" }) { movie ->
+                            items(rails.recommendedForYou, key = { "rec_${it.id}" }, contentType = { "portrait_card" }) { movie ->
                                 OpenStreamMovieCard(
                                     movie = movie,
                                     onClick = { onMovieClick(movie) },

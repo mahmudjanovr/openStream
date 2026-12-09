@@ -100,6 +100,7 @@ class SearchViewModel(
 
     fun clearQuery() {
         searchJob?.cancel()
+        lastExecutedKey = null
         _query.value = ""
         _searchSuggestions.value = emptyList()
         _searchState.value = UiState.Empty()
@@ -117,7 +118,7 @@ class SearchViewModel(
             viewModelScope.launch {
                 catalogRepository.addRecentSearch(trimmed)
             }
-            executeSearch(trimmed)
+            executeSearch(trimmed, force = _searchState.value is UiState.Error)
         }
     }
 
@@ -127,13 +128,21 @@ class SearchViewModel(
         }
     }
 
-    private var searchJob: Job? = null
+    private data class ExecutedSearchKey(
+        val normalizedQuery: String,
+        val mediaType: String?,
+        val era: String?
+    )
 
-    private fun executeSearch(q: String) {
+    private var searchJob: Job? = null
+    private var lastExecutedKey: ExecutedSearchKey? = null
+
+    private fun executeSearch(q: String, force: Boolean = false) {
         val trimmed = q.trim()
-        searchJob?.cancel()
 
         if (trimmed.isBlank()) {
+            searchJob?.cancel()
+            lastExecutedKey = null
             _searchState.value = UiState.Empty()
             return
         }
@@ -143,6 +152,17 @@ class SearchViewModel(
             "tv" -> "tv"
             else -> null
         }
+        val key = ExecutedSearchKey(
+            normalizedQuery = trimmed.lowercase(),
+            mediaType = mediaType,
+            era = _selectedEra.value
+        )
+        if (!force && key == lastExecutedKey && (_searchState.value !is UiState.Error)) {
+            return
+        }
+
+        searchJob?.cancel()
+        lastExecutedKey = key
 
         searchJob = viewModelScope.launch {
             _searchState.value = UiState.Loading
@@ -167,6 +187,7 @@ class SearchViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (t: Throwable) {
+                lastExecutedKey = null
                 _searchState.value = UiState.Error(t.message ?: "Search failed", t)
             }
         }

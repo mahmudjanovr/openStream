@@ -1,5 +1,6 @@
 package com.openstream.app.feature.home
 
+import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -21,10 +22,12 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
+@Immutable
 data class HomeFeedData(
     val heroMovie: Movie?,
     val trendingMovies: List<Movie> = emptyList(),
@@ -143,7 +146,7 @@ class HomeViewModel(
                         playbackHistory = history,
                         playbackPositions = positions
                     )
-                }
+                }.distinctUntilChanged()
 
                 val groupA = combine(heroFlow, trendingFlow, popularFlow) { hero, trending, popular ->
                     Triple(hero, trending, popular)
@@ -196,7 +199,7 @@ class HomeViewModel(
                         trendingClassics = classics.take(6),
                         recommendations = rails
                     )
-                }.collect { feedData ->
+                }.distinctUntilChanged().collect { feedData ->
                     if (feedData.isEmpty()) {
                         _uiState.value = UiState.Empty()
                     } else {

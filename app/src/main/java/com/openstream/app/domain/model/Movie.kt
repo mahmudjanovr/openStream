@@ -1,5 +1,8 @@
 package com.openstream.app.domain.model
 
+import androidx.compose.runtime.Immutable
+
+@Immutable
 data class Movie(
     val id: String,
     val title: String,
@@ -53,6 +56,7 @@ enum class Genre(val key: String) {
     }
 }
 
+@Immutable
 data class MovieCategory(
     val id: String,
     val title: String,

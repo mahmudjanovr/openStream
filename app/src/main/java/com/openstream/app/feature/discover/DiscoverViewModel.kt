@@ -1,5 +1,6 @@
 package com.openstream.app.feature.discover
 
+import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -15,6 +16,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.launch
 
+@Immutable
 data class DiscoverUiState(
     val selectedGenre: Genre = Genre.ALL,
     val selectedEra: EraFilter = EraFilter.ALL,

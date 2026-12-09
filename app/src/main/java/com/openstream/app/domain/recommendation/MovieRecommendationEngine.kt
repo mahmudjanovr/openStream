@@ -1,9 +1,11 @@
 package com.openstream.app.domain.recommendation
 
+import androidx.compose.runtime.Immutable
 import com.openstream.app.domain.model.Movie
 import com.openstream.app.domain.model.UserProfile
 import kotlin.math.abs
 
+@Immutable
 data class RecommendationRails(
     val recommendedForYou: List<Movie> = emptyList(),
     val becauseYouWatchedTitle: String? = null,
@@ -77,10 +79,14 @@ object MovieRecommendationEngine {
             .sortedBy { it.year }
             .take(6)
 
-        // 4. Hidden Gems: Rich feature-length titles (> 75 min) with high narrative depth
+        // 4. Hidden Gems: Rich feature-length titles (>= 75 min) with deterministic ranking
         val hiddenGems = allMovies.filter {
             it.durationMinutes >= 75 && it.id !in highAffinityIds
-        }.shuffled().take(6)
+        }.sortedWith(
+            compareByDescending<Movie> { it.voteAverage ?: 0.0 }
+                .thenByDescending { it.durationMinutes }
+                .thenBy { it.id }
+        ).take(6)
 
         return RecommendationRails(
             recommendedForYou = recommendedForYou,

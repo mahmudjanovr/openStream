@@ -145,4 +145,44 @@ class SearchViewModelTest {
 
         assertTrue(viewModel.searchState.value is UiState.Empty)
     }
+
+    @Test
+    fun onSuggestionSelected_suppressesDuplicateDebouncedSearchAndAllowsNewQuery() = runTest(testDispatcher) {
+        var searchCallCount = 0
+        val countingRepo = object : com.openstream.app.domain.repository.MovieCatalogRepository by catalogRepo {
+            override fun searchWithFilters(
+                query: String,
+                year: Int?,
+                genre: String?,
+                mediaType: String?,
+                language: String?,
+                minRating: Double?
+            ): kotlinx.coroutines.flow.Flow<List<com.openstream.app.domain.model.Movie>> {
+                searchCallCount++
+                return catalogRepo.searchWithFilters(query, year, genre, mediaType, language, minRating)
+            }
+        }
+        val vm = SearchViewModel(countingRepo)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        // Selecting a suggestion executes search immediately; debounce 300ms later must NOT re-execute
+        vm.onSuggestionSelected("Metropolis")
+        testDispatcher.scheduler.advanceUntilIdle()
+        advanceTimeBy(400)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(1, searchCallCount)
+
+        // Same query with different casing/whitespace is also deduplicated
+        vm.onQueryChanged("  metropolis  ")
+        advanceTimeBy(400)
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals(1, searchCallCount)
+
+        // Different query executes normally
+        vm.onQueryChanged("Nosferatu")
+        advanceTimeBy(400)
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals(2, searchCallCount)
+    }
 }

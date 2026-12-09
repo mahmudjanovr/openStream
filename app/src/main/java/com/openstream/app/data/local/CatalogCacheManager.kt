@@ -81,3 +81,40 @@ class CatalogCacheManager(
         }
     }
 }
+
+/**
+ * Thread-safe bounded in-memory LRU cache with zero Android runtime dependency
+ * so it can be deterministically verified in pure JVM unit tests.
+ */
+class BoundedLruCache<K, V>(
+    val maxEntries: Int
+) {
+    init {
+        require(maxEntries > 0) { "maxEntries must be positive" }
+    }
+
+    private val map = object : LinkedHashMap<K, V>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<K, V>?): Boolean {
+            return size > maxEntries
+        }
+    }
+
+    @Synchronized
+    operator fun get(key: K): V? = map[key]
+
+    @Synchronized
+    operator fun set(key: K, value: V) {
+        map[key] = value
+    }
+
+    @Synchronized
+    fun containsKey(key: K): Boolean = map.containsKey(key)
+
+    @Synchronized
+    fun size(): Int = map.size
+
+    @Synchronized
+    fun clear() {
+        map.clear()
+    }
+}

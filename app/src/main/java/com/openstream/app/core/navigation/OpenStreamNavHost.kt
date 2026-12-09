@@ -46,6 +46,14 @@ import com.openstream.app.feature.splash.SplashViewModel
 import com.openstream.app.feature.update.UpdateDialog
 import com.openstream.app.feature.update.UpdateViewModel
 
+private val BottomNavDestinations = setOf(
+    OpenStreamDestinations.HOME,
+    OpenStreamDestinations.DISCOVER,
+    OpenStreamDestinations.SEARCH,
+    OpenStreamDestinations.LIBRARY,
+    OpenStreamDestinations.SETTINGS
+)
+
 @Composable
 fun OpenStreamApp(
     appContainer: AppContainer,
@@ -75,15 +83,7 @@ fun OpenStreamApp(
         }
     }
 
-    val bottomNavDestinations = listOf(
-        OpenStreamDestinations.HOME,
-        OpenStreamDestinations.DISCOVER,
-        OpenStreamDestinations.SEARCH,
-        OpenStreamDestinations.LIBRARY,
-        OpenStreamDestinations.SETTINGS
-    )
-
-    val showBottomBar = currentRoute in bottomNavDestinations
+    val showBottomBar = currentRoute in BottomNavDestinations
 
     val homeLabel = androidx.compose.ui.res.stringResource(R.string.nav_home)
     val discoverLabel = androidx.compose.ui.res.stringResource(R.string.nav_discover)

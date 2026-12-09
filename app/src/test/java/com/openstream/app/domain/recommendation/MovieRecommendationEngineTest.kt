@@ -130,4 +130,27 @@ class MovieRecommendationEngineTest {
         assertTrue(recommendations.exploreClassics.isNotEmpty())
         assertTrue(recommendations.exploreClassics.all { it.year <= 1930 || it.genre == "Silent Era" })
     }
+
+    @Test
+    fun generateRecommendations_hiddenGems_isDeterministicAcrossRepeatedCalls() {
+        val profile = UserProfile.createDefault()
+        val firstRun = MovieRecommendationEngine.generateRecommendations(
+            allMovies = catalog,
+            activeProfile = profile,
+            watchlistIds = emptySet(),
+            favoriteIds = emptySet(),
+            playbackHistory = emptyList()
+        ).hiddenGems.map { it.id }
+
+        repeat(5) {
+            val nextRun = MovieRecommendationEngine.generateRecommendations(
+                allMovies = catalog,
+                activeProfile = profile,
+                watchlistIds = emptySet(),
+                favoriteIds = emptySet(),
+                playbackHistory = emptyList()
+            ).hiddenGems.map { it.id }
+            assertEquals("hiddenGems order must be deterministic across calls", firstRun, nextRun)
+        }
+    }
 }
