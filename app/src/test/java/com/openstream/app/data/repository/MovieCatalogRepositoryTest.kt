@@ -601,6 +601,217 @@ class MovieCatalogRepositoryTest {
             assertTrue(repo.isMovieCached("tmdb_movie_101"))
             assertTrue(repo.isMovieCached("tmdb_movie_102"))
             assertTrue(repo.isMovieCached("tvmaze_201"))
+            assertEquals(0, repo.activeFeedMutexCount())
+        } finally {
+            com.openstream.app.data.remote.api.NetworkClient.customTmdbApiKey = prevKey
+        }
+    }
+
+    @Test
+    fun feedCache_whenFirstCallerCancels_secondCallerSucceedsAndCleansUpMutex() = runTest {
+        val firstStarted = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val firstGate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        var attempts = 0
+        val service = object : TvMazeApiService {
+            override suspend fun getShows(page: Int): List<TvMazeShowDto> {
+                val attempt = ++attempts
+                if (attempt == 1) {
+                    firstStarted.complete(Unit)
+                    firstGate.await()
+                }
+                return listOf(TvMazeShowDto(id = 910L, name = "Recovered Show $attempt"))
+            }
+            override suspend fun searchShows(query: String) = emptyList<TvMazeSearchResultDto>()
+            override suspend fun getShowDetails(showId: Long) = TvMazeShowDto(id = showId, name = "Detail")
+            override suspend fun getShowEpisodes(showId: Long) = emptyList<TvMazeEpisodeDto>()
+        }
+
+        val repo = MovieCatalogRepositoryImpl(
+            apiService = FakeArchiveApiService(),
+            tvMazeApiService = service,
+            ioDispatcher = kotlinx.coroutines.Dispatchers.Unconfined
+        )
+
+        val caller1 = async(kotlinx.coroutines.Dispatchers.Unconfined) {
+            repo.getPopularTvSeries().toList().last()
+        }
+        firstStarted.await()
+
+        val caller2 = async(kotlinx.coroutines.Dispatchers.Unconfined) {
+            repo.getPopularTvSeries().toList().last()
+        }
+
+        // Cancel caller 1 while caller 2 is waiting on the per-key Mutex
+        caller1.cancel()
+        val result2 = caller2.await()
+
+        assertEquals(2, attempts)
+        assertEquals("Recovered Show 2", result2.first().title)
+        assertEquals(0, repo.activeFeedMutexCount())
+    }
+
+    @Test
+    fun feedCache_afterFirstCallerCancels_subsequentCallerRetriesCacheMiss() = runTest {
+        val started = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val neverComplete = kotlinx.coroutines.CompletableDeferred<Unit>()
+        var attempts = 0
+        val service = object : TvMazeApiService {
+            override suspend fun getShows(page: Int): List<TvMazeShowDto> {
+                val attempt = ++attempts
+                if (attempt == 1) {
+                    started.complete(Unit)
+                    neverComplete.await()
+                }
+                return listOf(TvMazeShowDto(id = 920L, name = "Fresh After Cancel"))
+            }
+            override suspend fun searchShows(query: String) = emptyList<TvMazeSearchResultDto>()
+            override suspend fun getShowDetails(showId: Long) = TvMazeShowDto(id = showId, name = "Detail")
+            override suspend fun getShowEpisodes(showId: Long) = emptyList<TvMazeEpisodeDto>()
+        }
+
+        val repo = MovieCatalogRepositoryImpl(
+            apiService = FakeArchiveApiService(),
+            tvMazeApiService = service,
+            ioDispatcher = kotlinx.coroutines.Dispatchers.Unconfined
+        )
+
+        val cancelledJob = async(kotlinx.coroutines.Dispatchers.Unconfined) {
+            repo.getPopularTvSeries().toList()
+        }
+        started.await()
+        cancelledJob.cancel()
+        runCatching { cancelledJob.await() }
+        assertEquals(0, repo.activeFeedMutexCount())
+
+        // Subsequent caller must see cache miss and fetch fresh data
+        val fresh = repo.getPopularTvSeries().toList().last()
+        assertEquals(2, attempts)
+        assertEquals("Fresh After Cancel", fresh.first().title)
+        assertEquals(0, repo.activeFeedMutexCount())
+    }
+
+    @Test
+    fun getPopularTvSeries_rethrowsCancellationExceptionInsteadOfSwallowing() = runTest {
+        val service = object : TvMazeApiService {
+            override suspend fun getShows(page: Int): List<TvMazeShowDto> {
+                throw kotlinx.coroutines.CancellationException("Simulated cancellation")
+            }
+            override suspend fun searchShows(query: String) = emptyList<TvMazeSearchResultDto>()
+            override suspend fun getShowDetails(showId: Long) = TvMazeShowDto(id = showId, name = "Detail")
+            override suspend fun getShowEpisodes(showId: Long) = emptyList<TvMazeEpisodeDto>()
+        }
+
+        val repo = MovieCatalogRepositoryImpl(
+            apiService = FakeArchiveApiService(),
+            tvMazeApiService = service,
+            ioDispatcher = kotlinx.coroutines.Dispatchers.Unconfined
+        )
+
+        var caughtCancellation = false
+        try {
+            repo.getPopularTvSeries().toList()
+        } catch (_: kotlinx.coroutines.CancellationException) {
+            caughtCancellation = true
+        }
+        assertTrue("CancellationException must propagate rather than be swallowed", caughtCancellation)
+        assertEquals(0, repo.activeFeedMutexCount())
+    }
+
+    @Test
+    fun getPopularTvSeries_onNetworkException_keepsCuratedFallbackAndCleansUpMutex() = runTest {
+        val failingService = object : TvMazeApiService {
+            override suspend fun getShows(page: Int): List<TvMazeShowDto> {
+                throw java.io.IOException("Network unreachable")
+            }
+            override suspend fun searchShows(query: String) = emptyList<TvMazeSearchResultDto>()
+            override suspend fun getShowDetails(showId: Long) = TvMazeShowDto(id = showId, name = "Detail")
+            override suspend fun getShowEpisodes(showId: Long) = emptyList<TvMazeEpisodeDto>()
+        }
+
+        val repo = MovieCatalogRepositoryImpl(
+            apiService = FakeArchiveApiService(),
+            tvMazeApiService = failingService,
+            ioDispatcher = kotlinx.coroutines.Dispatchers.Unconfined
+        )
+
+        val emissions = repo.getPopularTvSeries().toList()
+        assertEquals(1, emissions.size)
+        assertTrue(emissions.first().isNotEmpty())
+        assertEquals(0, repo.activeFeedMutexCount())
+    }
+
+    @Test
+    fun feedCache_differentCacheKeysDoNotBlockEachOther() = runTest {
+        val prevKey = com.openstream.app.data.remote.api.NetworkClient.customTmdbApiKey
+        com.openstream.app.data.remote.api.NetworkClient.customTmdbApiKey = "test-key"
+        try {
+            val tvMazeStarted = kotlinx.coroutines.CompletableDeferred<Unit>()
+            val tvMazeGate = kotlinx.coroutines.CompletableDeferred<Unit>()
+            val blockingTvMaze = object : TvMazeApiService {
+                override suspend fun getShows(page: Int): List<TvMazeShowDto> {
+                    tvMazeStarted.complete(Unit)
+                    tvMazeGate.await()
+                    return listOf(TvMazeShowDto(id = 950L, name = "Slow TVmaze"))
+                }
+                override suspend fun searchShows(query: String) = emptyList<TvMazeSearchResultDto>()
+                override suspend fun getShowDetails(showId: Long) = TvMazeShowDto(id = showId, name = "Detail")
+                override suspend fun getShowEpisodes(showId: Long) = emptyList<TvMazeEpisodeDto>()
+            }
+            val emptyPage = com.openstream.app.data.remote.dto.TmdbPagedResponse<com.openstream.app.data.remote.dto.TmdbMovieDto>(
+                page = 1,
+                results = emptyList()
+            )
+            val fastTmdb = object : com.openstream.app.data.remote.api.TmdbApiService {
+                override suspend fun getTrendingMovies(apiKey: String, page: Int) =
+                    com.openstream.app.data.remote.dto.TmdbPagedResponse(
+                        page = 1,
+                        results = listOf(com.openstream.app.data.remote.dto.TmdbMovieDto(id = 951, title = "Fast TMDB"))
+                    )
+                override suspend fun getTrendingAll(apiKey: String, page: Int) = emptyPage
+                override suspend fun getPopularMovies(apiKey: String, page: Int) = emptyPage
+                override suspend fun getNowPlayingMovies(apiKey: String, page: Int) = emptyPage
+                override suspend fun getUpcomingMovies(apiKey: String, page: Int) = emptyPage
+                override suspend fun getTopRatedMovies(apiKey: String, page: Int) = emptyPage
+                override suspend fun getPopularTvSeries(apiKey: String, page: Int) = emptyPage
+                override suspend fun discoverMovies(
+                    apiKey: String,
+                    primaryReleaseYear: Int?,
+                    withGenres: String?,
+                    originalLanguage: String?,
+                    sortBy: String,
+                    minVoteAverage: Double?,
+                    page: Int
+                ) = emptyPage
+                override suspend fun searchMovies(apiKey: String, query: String, primaryReleaseYear: Int?, page: Int) = emptyPage
+                override suspend fun searchMulti(apiKey: String, query: String, page: Int) = emptyPage
+                override suspend fun getMovieDetails(movieId: Long, apiKey: String, appendToResponse: String) =
+                    com.openstream.app.data.remote.dto.TmdbMovieDto(id = movieId, title = "Detail")
+                override suspend fun getMovieVideos(movieId: Long, apiKey: String) =
+                    com.openstream.app.data.remote.dto.TmdbVideosResponse(id = movieId, results = emptyList())
+                override suspend fun getMovieWatchProviders(movieId: Long, apiKey: String) =
+                    com.openstream.app.data.remote.dto.TmdbWatchProvidersResponse(id = movieId, results = emptyMap())
+            }
+
+            val repo = MovieCatalogRepositoryImpl(
+                apiService = FakeArchiveApiService(),
+                tmdbApiService = fastTmdb,
+                tvMazeApiService = blockingTvMaze,
+                ioDispatcher = kotlinx.coroutines.Dispatchers.Unconfined
+            )
+
+            val slowTvJob = async(kotlinx.coroutines.Dispatchers.Unconfined) {
+                repo.getPopularTvSeries().toList().last()
+            }
+            tvMazeStarted.await()
+
+            // Must complete immediately even while tvmaze:popular:tv holds its Mutex
+            val fastTrending = repo.getTrendingMovies().toList().last()
+            assertEquals("Fast TMDB", fastTrending.first().title)
+
+            tvMazeGate.complete(Unit)
+            val slowTv = slowTvJob.await()
+            assertEquals("Slow TVmaze", slowTv.first().title)
+            assertEquals(0, repo.activeFeedMutexCount())
         } finally {
             com.openstream.app.data.remote.api.NetworkClient.customTmdbApiKey = prevKey
         }

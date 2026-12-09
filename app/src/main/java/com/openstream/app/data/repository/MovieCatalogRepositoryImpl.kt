@@ -20,7 +20,7 @@ import com.openstream.app.domain.model.MovieStream
 import com.openstream.app.domain.model.WatchProvider
 import com.openstream.app.domain.repository.MovieCatalogRepository
 import com.openstream.app.domain.repository.MovieDownloadManager
-import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -29,6 +29,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
 
@@ -51,13 +53,18 @@ class MovieCatalogRepositoryImpl(
         val cachedAtMs: Long
     )
 
+    private class RefCountedMutex {
+        val mutex: Mutex = Mutex()
+        var activeWaiters: Int = 0
+    }
+
     // Bounded in-memory LRU caches
     private val movieCache = BoundedLruCache<String, Movie>(maxMovieCacheEntries)
     private val detailsCache = BoundedLruCache<String, MovieDetails>(maxDetailsCacheEntries)
 
-    // Feed TTL cache + concurrent in-flight request deduplication
+    // Feed TTL cache + cancellation-safe ref-counted per-key Mutexes
     private val feedCache = ConcurrentHashMap<String, TimedFeedEntry>()
-    private val inFlightFeedRequests = ConcurrentHashMap<String, CompletableDeferred<List<Movie>>>()
+    private val feedMutexes = ConcurrentHashMap<String, RefCountedMutex>()
 
     private val fallbackSearches = MutableStateFlow(
         listOf("Dune", "Oppenheimer", "Spider-Man", "Metropolis", "Keaton", "Shōgun", "Batman")
@@ -67,36 +74,49 @@ class MovieCatalogRepositoryImpl(
     internal fun detailsCacheSize(): Int = detailsCache.size()
     internal fun isMovieCached(id: String): Boolean = movieCache.containsKey(id)
     internal fun isDetailsCached(id: String): Boolean = detailsCache.containsKey(id)
+    internal fun activeFeedMutexCount(): Int = feedMutexes.size
 
     private suspend fun fetchFeedWithCache(
         cacheKey: String,
         fetcher: suspend () -> List<Movie>
     ): List<Movie> {
-        val now = clockMs()
-        val cached = feedCache[cacheKey]
-        if (cached != null && (now - cached.cachedAtMs) < feedCacheTtlMs) {
-            return cached.movies
+        val fastCached = feedCache[cacheKey]
+        if (fastCached != null && (clockMs() - fastCached.cachedAtMs) < feedCacheTtlMs) {
+            return fastCached.movies
         }
 
-        val newDeferred = CompletableDeferred<List<Movie>>()
-        val existing = inFlightFeedRequests.putIfAbsent(cacheKey, newDeferred)
-        if (existing != null) {
-            return existing.await()
-        }
+        // Atomically acquire or increment ref-count for this cacheKey's Mutex
+        val lockEntry = feedMutexes.compute(cacheKey) { _, existing ->
+            val target = existing ?: RefCountedMutex()
+            target.activeWaiters++
+            target
+        }!!
 
         return try {
-            val fresh = withContext(ioDispatcher) { fetcher() }
-            if (fresh.isNotEmpty()) {
-                fresh.forEach { movieCache[it.id] = it }
-                feedCache[cacheKey] = TimedFeedEntry(movies = fresh, cachedAtMs = clockMs())
+            lockEntry.mutex.withLock {
+                // Re-check TTL cache after acquiring lock (deduplicates concurrent callers)
+                val cached = feedCache[cacheKey]
+                if (cached != null && (clockMs() - cached.cachedAtMs) < feedCacheTtlMs) {
+                    return@withLock cached.movies
+                }
+
+                val fresh = withContext(ioDispatcher) { fetcher() }
+                if (fresh.isNotEmpty()) {
+                    fresh.forEach { movieCache[it.id] = it }
+                    feedCache[cacheKey] = TimedFeedEntry(movies = fresh, cachedAtMs = clockMs())
+                }
+                fresh
             }
-            newDeferred.complete(fresh)
-            fresh
-        } catch (t: Throwable) {
-            newDeferred.completeExceptionally(t)
-            throw t
         } finally {
-            inFlightFeedRequests.remove(cacheKey, newDeferred)
+            // Atomically decrement ref-count and remove key only when zero waiters remain
+            feedMutexes.compute(cacheKey) { _, existing ->
+                if (existing === lockEntry) {
+                    existing.activeWaiters--
+                    if (existing.activeWaiters <= 0) null else existing
+                } else {
+                    existing
+                }
+            }
         }
     }
 
@@ -761,6 +781,8 @@ class MovieCatalogRepositoryImpl(
                         emit(remote)
                     }
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (_: Exception) {
                 // Return cached modern releases on failure
             }
@@ -781,6 +803,8 @@ class MovieCatalogRepositoryImpl(
                         emit(remote)
                     }
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (_: Exception) {
             }
         }.flowOn(ioDispatcher)
@@ -800,6 +824,8 @@ class MovieCatalogRepositoryImpl(
                         emit(remote)
                     }
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (_: Exception) {
             }
         }.flowOn(ioDispatcher)
@@ -823,6 +849,8 @@ class MovieCatalogRepositoryImpl(
                         emit(remote)
                     }
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (_: Exception) {
             }
         }.flowOn(ioDispatcher)
@@ -843,6 +871,8 @@ class MovieCatalogRepositoryImpl(
                         emit(remote)
                     }
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (_: Exception) {
             }
         }.flowOn(ioDispatcher)
@@ -861,6 +891,8 @@ class MovieCatalogRepositoryImpl(
                 if (mappedShows.isNotEmpty()) {
                     emit(mappedShows)
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (_: Exception) {
                 // Remains with tvSeriesList
             }
