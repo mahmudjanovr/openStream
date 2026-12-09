@@ -3,6 +3,7 @@ package com.openstream.app.feature.player
 import androidx.lifecycle.ViewModelStore
 import androidx.media3.exoplayer.ExoPlayer
 import com.openstream.app.core.common.UiState
+import com.openstream.app.core.player.PlaybackProgress
 import com.openstream.app.core.player.PlayerController
 import com.openstream.app.core.player.PlayerState
 import com.openstream.app.core.player.QualityOption
@@ -114,6 +115,31 @@ class PlayerViewModelTest {
             listOf("metropolis-1927" to 15_000L, "metropolis-1927" to 31_000L),
             historyRepo.recordedCalls
         )
+    }
+
+    @Test
+    fun playbackProgress_updatesIndependentlyFromPlayerStateAndTriggersCheckpoint() = runTest(testDispatcher) {
+        val viewModel = PlayerViewModel(
+            movieId = "metropolis-1927",
+            catalogRepository = catalogRepo,
+            playbackHistoryRepository = historyRepo,
+            userPreferencesRepository = prefsRepo,
+            playerManager = fakePlayer,
+            persistenceScope = persistenceScope
+        )
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        val playingState = PlayerState(isPlaying = true)
+        fakePlayer.emitState(playingState)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        // Progress ticks update playbackProgress without touching playerState
+        fakePlayer.emitProgress(PlaybackProgress(currentPositionMs = 16_000L, durationMs = 120_000L, bufferedPositionMs = 45_000L))
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(playingState, viewModel.playerState.value)
+        assertEquals(16_000L, viewModel.playbackProgress.value.currentPositionMs)
+        assertEquals(listOf("metropolis-1927" to 16_000L), historyRepo.recordedCalls)
     }
 
     @Test
@@ -296,6 +322,9 @@ private class FakePlayerController : PlayerController {
     private val _state = MutableStateFlow(PlayerState())
     override val playerState: StateFlow<PlayerState> = _state.asStateFlow()
 
+    private val _progress = MutableStateFlow(PlaybackProgress())
+    override val playbackProgress: StateFlow<PlaybackProgress> = _progress.asStateFlow()
+
     var preparedUrl: String? = null
     var preparedStartMs: Long = 0L
     var prepareCount: Int = 0
@@ -305,6 +334,20 @@ private class FakePlayerController : PlayerController {
 
     fun emitState(state: PlayerState) {
         _state.value = state
+        if (state.currentPositionMs != _progress.value.currentPositionMs ||
+            state.durationMs != _progress.value.durationMs ||
+            state.bufferedPositionMs != _progress.value.bufferedPositionMs
+        ) {
+            _progress.value = PlaybackProgress(
+                currentPositionMs = state.currentPositionMs,
+                durationMs = state.durationMs,
+                bufferedPositionMs = state.bufferedPositionMs
+            )
+        }
+    }
+
+    fun emitProgress(progress: PlaybackProgress) {
+        _progress.value = progress
     }
 
     override fun getCurrentPlayer(): ExoPlayer? = null
@@ -332,11 +375,11 @@ private class FakePlayerController : PlayerController {
     }
 
     override fun seekTo(positionMs: Long) {
-        _state.value = _state.value.copy(currentPositionMs = positionMs)
+        _progress.value = _progress.value.copy(currentPositionMs = positionMs)
     }
 
-    override fun seekBack(deltaMs: Long) = seekTo((_state.value.currentPositionMs - deltaMs).coerceAtLeast(0L))
-    override fun seekForward(deltaMs: Long) = seekTo(_state.value.currentPositionMs + deltaMs)
+    override fun seekBack(deltaMs: Long) = seekTo((_progress.value.currentPositionMs - deltaMs).coerceAtLeast(0L))
+    override fun seekForward(deltaMs: Long) = seekTo(_progress.value.currentPositionMs + deltaMs)
     override fun setPlaybackSpeed(speed: Float) {
         _state.value = _state.value.copy(playbackSpeed = speed)
     }
@@ -353,5 +396,6 @@ private class FakePlayerController : PlayerController {
     override fun release() {
         releaseCount++
         _state.value = PlayerState()
+        _progress.value = PlaybackProgress()
     }
 }

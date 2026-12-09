@@ -9,6 +9,7 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import com.openstream.app.domain.model.MovieStream
 import kotlinx.coroutines.CompletableJob
@@ -45,6 +46,12 @@ data class QualityOption(
     val isSelected: Boolean = false
 )
 
+data class PlaybackProgress(
+    val currentPositionMs: Long = 0L,
+    val durationMs: Long = 0L,
+    val bufferedPositionMs: Long = 0L
+)
+
 data class PlayerState(
     val isPlaying: Boolean = false,
     val currentPositionMs: Long = 0L,
@@ -65,6 +72,7 @@ data class PlayerState(
 
 interface PlayerController {
     val playerState: StateFlow<PlayerState>
+    val playbackProgress: StateFlow<PlaybackProgress>
     fun getCurrentPlayer(): ExoPlayer?
     fun getOrCreatePlayer(): ExoPlayer
     fun prepareAndPlay(url: String, startPositionMs: Long = 0L)
@@ -105,6 +113,9 @@ class OpenStreamPlayerManager(
     private val _playerState = MutableStateFlow(PlayerState())
     override val playerState: StateFlow<PlayerState> = _playerState.asStateFlow()
 
+    private val _playbackProgress = MutableStateFlow(PlaybackProgress())
+    override val playbackProgress: StateFlow<PlaybackProgress> = _playbackProgress.asStateFlow()
+
     override fun getCurrentPlayer(): ExoPlayer? = exoPlayer
 
     @OptIn(UnstableApi::class)
@@ -123,7 +134,17 @@ class OpenStreamPlayerManager(
                 .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
                 .build()
 
+            val loadControl = DefaultLoadControl.Builder()
+                .setBufferDurationsMs(
+                    MIN_BUFFER_MS,
+                    MAX_BUFFER_MS,
+                    BUFFER_FOR_PLAYBACK_MS,
+                    BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS
+                )
+                .build()
+
             val player = ExoPlayer.Builder(appContext)
+                .setLoadControl(loadControl)
                 .setSeekBackIncrementMs(10_000)
                 .setSeekForwardIncrementMs(10_000)
                 .setAudioAttributes(audioAttributes, /* handleAudioFocus = */ true)
@@ -140,11 +161,13 @@ class OpenStreamPlayerManager(
                         }
                         Player.STATE_READY -> {
                             val duration = if (player.duration > 0) player.duration else 0L
+                            _playbackProgress.value = PlaybackProgress(
+                                currentPositionMs = player.currentPosition,
+                                durationMs = duration,
+                                bufferedPositionMs = player.bufferedPosition
+                            )
                             _playerState.value = _playerState.value.copy(
                                 isBuffering = false,
-                                durationMs = duration,
-                                currentPositionMs = player.currentPosition,
-                                bufferedPositionMs = player.bufferedPosition,
                                 isEnded = false,
                                 errorMessage = null
                             )
@@ -234,7 +257,7 @@ class OpenStreamPlayerManager(
         val player = exoPlayer ?: return
         val clamped = positionMs.coerceIn(0L, player.duration.coerceAtLeast(0L))
         player.seekTo(clamped)
-        _playerState.value = _playerState.value.copy(currentPositionMs = clamped)
+        _playbackProgress.value = _playbackProgress.value.copy(currentPositionMs = clamped)
     }
 
     override fun seekBack(deltaMs: Long) {
@@ -339,7 +362,7 @@ class OpenStreamPlayerManager(
         val currentState = _playerState.value
         if (currentState.isBuffering && currentState.errorMessage == null) return
         currentMediaUrl?.let { url ->
-            val resumePos = currentState.currentPositionMs
+            val resumePos = _playbackProgress.value.currentPositionMs
             prepareAndPlay(url, resumePos)
         }
     }
@@ -362,6 +385,7 @@ class OpenStreamPlayerManager(
             scope.cancel()
         }
         _playerState.value = PlayerState()
+        _playbackProgress.value = PlaybackProgress()
     }
 
     private fun inspectTracks(tracks: Tracks) {
@@ -420,7 +444,7 @@ class OpenStreamPlayerManager(
         progressJob = scope.launch {
             while (isActive) {
                 updateProgressState()
-                delay(300)
+                delay(PROGRESS_POLL_INTERVAL_MS)
             }
         }
     }
@@ -432,11 +456,23 @@ class OpenStreamPlayerManager(
 
     private fun updateProgressState() {
         val player = exoPlayer ?: return
-        val duration = if (player.duration > 0) player.duration else _playerState.value.durationMs
-        _playerState.value = _playerState.value.copy(
+        val duration = if (player.duration > 0) player.duration else _playbackProgress.value.durationMs
+        _playbackProgress.value = PlaybackProgress(
             currentPositionMs = player.currentPosition,
             durationMs = duration,
             bufferedPositionMs = player.bufferedPosition
         )
+    }
+
+    companion object {
+        // 500ms matches 1-second UI display cadence cleanly while cutting wakeups by 40% vs 300ms
+        const val PROGRESS_POLL_INTERVAL_MS: Long = 500L
+
+        // Balanced for 3-4 GB RAM devices (e.g. Galaxy A14) on variable-throughput MP4 streams
+        // Default ExoPlayer values are 50_000 / 50_000 / 2_500 / 5_000 ms
+        const val MIN_BUFFER_MS: Int = 15_000
+        const val MAX_BUFFER_MS: Int = 30_000
+        const val BUFFER_FOR_PLAYBACK_MS: Int = 2_000
+        const val BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS: Int = 4_000
     }
 }

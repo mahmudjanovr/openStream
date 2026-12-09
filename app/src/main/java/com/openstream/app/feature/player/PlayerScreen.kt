@@ -68,7 +68,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -110,6 +109,7 @@ import com.openstream.app.core.designsystem.component.OpenStreamLoadingIndicator
 import com.openstream.app.core.designsystem.theme.OpenStreamTheme
 import com.openstream.app.core.player.AudioTrack
 import com.openstream.app.core.player.LocalActivity
+import com.openstream.app.core.player.PlaybackProgress
 import com.openstream.app.core.player.PlayerBackAction
 import com.openstream.app.core.player.PlayerInteractionPolicy
 import com.openstream.app.core.player.PlayerKeyAction
@@ -119,6 +119,15 @@ import com.openstream.app.core.player.SubtitleStyleColors
 import com.openstream.app.core.player.SubtitleTrack
 import com.openstream.app.domain.model.Movie
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.StateFlow
+
+private val ControlsOverlayGradient = Brush.verticalGradient(
+    listOf(
+        Color.Black.copy(alpha = 0.8f),
+        Color.Transparent,
+        Color.Black.copy(alpha = 0.85f)
+    )
+)
 
 @OptIn(UnstableApi::class)
 @Composable
@@ -146,7 +155,6 @@ fun PlayerScreen(
     var areControlsVisible by remember { mutableStateOf(true) }
     var isFullscreen by remember { mutableStateOf(isLandscape) }
     var isScrubbing by remember { mutableStateOf(false) }
-    var scrubProgress by remember { mutableFloatStateOf(0f) }
     var lastInteractionCounter by remember { mutableIntStateOf(0) }
 
     // Keep fullscreen state synchronized with live device orientation changes
@@ -580,15 +588,7 @@ fun PlayerScreen(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            listOf(
-                                Color.Black.copy(alpha = 0.8f),
-                                Color.Transparent,
-                                Color.Black.copy(alpha = 0.85f)
-                            )
-                        )
-                    )
+                    .background(ControlsOverlayGradient)
             ) {
                 // Top Bar
                 Row(
@@ -714,6 +714,7 @@ fun PlayerScreen(
                 }
 
                 // Bottom Progress Bar, Advanced Settings & Time
+                var scrubProgress by remember { mutableFloatStateOf(0f) }
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -721,39 +722,22 @@ fun PlayerScreen(
                         .navigationBarsPadding()
                         .padding(horizontal = 20.dp, vertical = 16.dp)
                 ) {
-                    val duration = playerState.durationMs
-                    val currentPos = if (isScrubbing) {
-                        (scrubProgress * duration).toLong()
-                    } else {
-                        playerState.currentPositionMs
-                    }
-
-                    val progressFraction = if (duration > 0) {
-                        (currentPos.toFloat() / duration.toFloat()).coerceIn(0f, 1f)
-                    } else 0f
-
-                    Slider(
-                        value = if (isScrubbing) scrubProgress else progressFraction,
-                        onValueChange = { newFraction ->
-                            isScrubbing = true
+                    PlayerSeekSlider(
+                        playbackProgressFlow = viewModel.playbackProgress,
+                        isScrubbing = isScrubbing,
+                        scrubProgress = scrubProgress,
+                        onScrubChange = { newFraction ->
+                            if (!isScrubbing) isScrubbing = true
                             scrubProgress = newFraction
                             markUserInteraction(showControls = true)
                         },
-                        onValueChangeFinished = {
-                            if (duration > 0L) {
-                                val targetMs = (scrubProgress * duration).toLong()
+                        onScrubFinished = { targetMs ->
+                            if (targetMs >= 0L) {
                                 viewModel.playerManager.seekTo(targetMs)
                             }
                             isScrubbing = false
                             markUserInteraction(showControls = true)
-                        },
-                        enabled = duration > 0L,
-                        colors = SliderDefaults.colors(
-                            thumbColor = OpenStreamTheme.colors.accent,
-                            activeTrackColor = OpenStreamTheme.colors.accent,
-                            inactiveTrackColor = OpenStreamTheme.colors.surfaceElevated.copy(alpha = 0.6f)
-                        ),
-                        modifier = Modifier.fillMaxWidth()
+                        }
                     )
 
                     Row(
@@ -761,10 +745,10 @@ fun PlayerScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            text = formatTime(currentPos),
-                            style = OpenStreamTheme.typography.labelMedium,
-                            color = OpenStreamTheme.colors.textPrimary
+                        PlayerElapsedTimeText(
+                            playbackProgressFlow = viewModel.playbackProgress,
+                            isScrubbing = isScrubbing,
+                            scrubProgress = scrubProgress
                         )
 
                         // Secondary control actions: Speed, Subtitle, Audio, Quality, PiP
@@ -890,11 +874,7 @@ fun PlayerScreen(
                         }
 
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = formatTime(duration),
-                                style = OpenStreamTheme.typography.labelMedium,
-                                color = OpenStreamTheme.colors.textSecondary
-                            )
+                            PlayerDurationTimeText(playbackProgressFlow = viewModel.playbackProgress)
 
                             Spacer(modifier = Modifier.width(OpenStreamTheme.spacing.small))
 
@@ -926,6 +906,70 @@ fun PlayerScreen(
             }
         }
     }
+}
+
+@Composable
+private fun PlayerSeekSlider(
+    playbackProgressFlow: StateFlow<PlaybackProgress>,
+    isScrubbing: Boolean,
+    scrubProgress: Float,
+    onScrubChange: (Float) -> Unit,
+    onScrubFinished: (Long) -> Unit
+) {
+    val progress by playbackProgressFlow.collectAsState()
+    val duration = progress.durationMs
+    val progressFraction = if (duration > 0L) {
+        (progress.currentPositionMs.toFloat() / duration.toFloat()).coerceIn(0f, 1f)
+    } else {
+        0f
+    }
+
+    Slider(
+        value = if (isScrubbing) scrubProgress else progressFraction,
+        onValueChange = onScrubChange,
+        onValueChangeFinished = {
+            val targetMs = if (duration > 0L) (scrubProgress * duration).toLong() else -1L
+            onScrubFinished(targetMs)
+        },
+        enabled = duration > 0L,
+        colors = SliderDefaults.colors(
+            thumbColor = OpenStreamTheme.colors.accent,
+            activeTrackColor = OpenStreamTheme.colors.accent,
+            inactiveTrackColor = OpenStreamTheme.colors.surfaceElevated.copy(alpha = 0.6f)
+        ),
+        modifier = Modifier.fillMaxWidth()
+    )
+}
+
+@Composable
+private fun PlayerElapsedTimeText(
+    playbackProgressFlow: StateFlow<PlaybackProgress>,
+    isScrubbing: Boolean,
+    scrubProgress: Float
+) {
+    val progress by playbackProgressFlow.collectAsState()
+    val currentPos = if (isScrubbing) {
+        (scrubProgress * progress.durationMs).toLong()
+    } else {
+        progress.currentPositionMs
+    }
+    Text(
+        text = formatTime(currentPos),
+        style = OpenStreamTheme.typography.labelMedium,
+        color = OpenStreamTheme.colors.textPrimary
+    )
+}
+
+@Composable
+private fun PlayerDurationTimeText(
+    playbackProgressFlow: StateFlow<PlaybackProgress>
+) {
+    val progress by playbackProgressFlow.collectAsState()
+    Text(
+        text = formatTime(progress.durationMs),
+        style = OpenStreamTheme.typography.labelMedium,
+        color = OpenStreamTheme.colors.textSecondary
+    )
 }
 
 @Composable
@@ -1098,13 +1142,14 @@ private fun TrackOptionRow(
     }
 }
 
+@Composable
 private fun Modifier.playerFocusRing(
     shape: Shape,
     focusedColor: Color? = null
-): Modifier = composed {
+): Modifier {
     var isFocused by remember { mutableStateOf(false) }
     val ringColor = focusedColor ?: OpenStreamTheme.colors.accent
-    this
+    return this
         .onFocusChanged { isFocused = it.isFocused }
         .then(
             if (isFocused) {

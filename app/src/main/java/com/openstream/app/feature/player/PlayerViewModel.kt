@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.openstream.app.core.common.UiState
 import com.openstream.app.core.player.OpenStreamPlayerManager
+import com.openstream.app.core.player.PlaybackProgress
 import com.openstream.app.core.player.PlayerController
 import com.openstream.app.core.player.PlayerState
 import com.openstream.app.core.player.QualityOption
@@ -35,6 +36,7 @@ class PlayerViewModel(
     val uiState: StateFlow<UiState<Movie>> = _uiState.asStateFlow()
 
     val playerState: StateFlow<PlayerState> = playerManager.playerState
+    val playbackProgress: StateFlow<PlaybackProgress> = playerManager.playbackProgress
 
     private var currentMovie: Movie? = null
     private var lastSavedPositionMs: Long = -1L
@@ -47,12 +49,12 @@ class PlayerViewModel(
 
     private fun observePeriodicCheckpoints() {
         viewModelScope.launch {
-            playerState.collect { state ->
-                if (state.isPlaying && state.currentPositionMs > 0L) {
+            playbackProgress.collect { progress ->
+                if (playerState.value.isPlaying && progress.currentPositionMs > 0L) {
                     val delta = if (lastSavedPositionMs < 0L) {
-                        state.currentPositionMs
+                        progress.currentPositionMs
                     } else {
-                        abs(state.currentPositionMs - lastSavedPositionMs)
+                        abs(progress.currentPositionMs - lastSavedPositionMs)
                     }
                     if (delta >= CHECKPOINT_INTERVAL_MS) {
                         saveCurrentProgress()
@@ -124,7 +126,7 @@ class PlayerViewModel(
 
     fun saveCurrentProgress() {
         val movie = currentMovie ?: return
-        val currentPos = playerManager.playerState.value.currentPositionMs
+        val currentPos = playerManager.playbackProgress.value.currentPositionMs
         if (currentPos <= 0L || currentPos == lastSavedPositionMs) return
 
         val previousSaved = lastSavedPositionMs
