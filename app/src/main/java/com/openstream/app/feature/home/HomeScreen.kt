@@ -32,6 +32,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -40,13 +43,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
-import coil.compose.SubcomposeAsyncImage
 import coil.request.CachePolicy
 import coil.request.ImageRequest
+import coil.size.Precision
 import com.openstream.app.R
 import com.openstream.app.core.common.UiState
 import com.openstream.app.core.designsystem.colors.HeroOverlayGradient
@@ -450,8 +454,30 @@ private fun HomeHeroBanner(
 ) {
     val context = LocalContext.current
     val configuration = LocalConfiguration.current
+    val density = LocalDensity.current
     val heroHeight = (configuration.screenHeightDp * 0.55f).dp.coerceIn(320.dp, 460.dp)
+    val heroWidthPx = remember(configuration.screenWidthDp, density) {
+        with(density) { configuration.screenWidthDp.dp.roundToPx().coerceAtLeast(1) }
+    }
+    val heroHeightPx = remember(heroHeight, density) {
+        with(density) { heroHeight.roundToPx().coerceAtLeast(1) }
+    }
     val heroImageUrl = movie.heroImageUrl.ifBlank { movie.backdropUrl.ifBlank { movie.posterUrl } }
+    val heroImageRequest = remember(context, heroImageUrl, heroWidthPx, heroHeightPx) {
+        if (heroImageUrl.isNotBlank()) {
+            ImageRequest.Builder(context)
+                .data(heroImageUrl)
+                .size(heroWidthPx, heroHeightPx)
+                .precision(Precision.INEXACT)
+                .crossfade(250)
+                .diskCachePolicy(CachePolicy.ENABLED)
+                .memoryCachePolicy(CachePolicy.ENABLED)
+                .build()
+        } else {
+            null
+        }
+    }
+    var isHeroLoaded by remember(heroImageUrl) { mutableStateOf(false) }
 
     Box(
         modifier = Modifier
@@ -459,34 +485,21 @@ private fun HomeHeroBanner(
             .height(heroHeight)
             .background(OpenStreamTheme.colors.surfaceElevated)
     ) {
-        // High quality image or placeholder
-        if (heroImageUrl.isNotBlank()) {
-            SubcomposeAsyncImage(
-                model = ImageRequest.Builder(context)
-                    .data(heroImageUrl)
-                    .crossfade(250)
-                    .diskCachePolicy(CachePolicy.ENABLED)
-                    .memoryCachePolicy(CachePolicy.ENABLED)
-                    .build(),
-                contentDescription = movie.title,
-                contentScale = ContentScale.Crop,
-                loading = {
-                    OpenStreamPosterPlaceholder(
-                        title = movie.title,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                },
-                error = {
-                    OpenStreamPosterPlaceholder(
-                        title = movie.title,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                },
-                modifier = Modifier.fillMaxSize()
-            )
-        } else {
+        if (heroImageRequest == null || !isHeroLoaded) {
             OpenStreamPosterPlaceholder(
                 title = movie.title,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+
+        // High quality hero image
+        if (heroImageRequest != null) {
+            AsyncImage(
+                model = heroImageRequest,
+                contentDescription = movie.title,
+                contentScale = ContentScale.Crop,
+                onSuccess = { isHeroLoaded = true },
+                onError = { isHeroLoaded = false },
                 modifier = Modifier.fillMaxSize()
             )
         }

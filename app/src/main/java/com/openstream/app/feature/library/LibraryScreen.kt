@@ -39,22 +39,25 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
-import coil.compose.SubcomposeAsyncImage
 import coil.request.CachePolicy
 import coil.request.ImageRequest
+import coil.size.Precision
 import com.openstream.app.R
 import com.openstream.app.core.designsystem.component.OpenStreamBadge
 import com.openstream.app.core.designsystem.component.OpenStreamBadgeVariant
@@ -291,6 +294,27 @@ private fun DownloadedMovieRow(
     onDelete: () -> Unit
 ) {
     val shape = RoundedCornerShape(12.dp)
+    val context = LocalContext.current
+    val density = LocalDensity.current
+    val thumbWidthPx = remember(density) { with(density) { 60.dp.roundToPx().coerceAtLeast(1) } }
+    val thumbHeightPx = remember(density) { with(density) { 85.dp.roundToPx().coerceAtLeast(1) } }
+    val posterUrl = item.movie.posterUrl
+    val thumbImageRequest = remember(context, posterUrl, thumbWidthPx, thumbHeightPx) {
+        if (posterUrl.isNotBlank()) {
+            ImageRequest.Builder(context)
+                .data(posterUrl)
+                .size(thumbWidthPx, thumbHeightPx)
+                .precision(Precision.INEXACT)
+                .allowRgb565(true)
+                .crossfade(200)
+                .diskCachePolicy(CachePolicy.ENABLED)
+                .memoryCachePolicy(CachePolicy.ENABLED)
+                .build()
+        } else {
+            null
+        }
+    }
+    var isThumbLoaded by remember(posterUrl) { mutableStateOf(false) }
 
     Row(
         modifier = Modifier
@@ -303,31 +327,30 @@ private fun DownloadedMovieRow(
         verticalAlignment = Alignment.CenterVertically
     ) {
         // Thumbnail with fallback placeholder
-        SubcomposeAsyncImage(
-            model = ImageRequest.Builder(LocalContext.current)
-                .data(item.movie.posterUrl)
-                .crossfade(200)
-                .diskCachePolicy(CachePolicy.ENABLED)
-                .memoryCachePolicy(CachePolicy.ENABLED)
-                .build(),
-            contentDescription = item.movie.title,
-            contentScale = ContentScale.Crop,
-            loading = {
-                OpenStreamPosterPlaceholder(
-                    title = item.movie.title,
-                    modifier = Modifier.fillMaxSize()
-                )
-            },
-            error = {
-                OpenStreamPosterPlaceholder(
-                    title = item.movie.title,
-                    modifier = Modifier.fillMaxSize()
-                )
-            },
+        Box(
             modifier = Modifier
                 .size(width = 60.dp, height = 85.dp)
                 .clip(RoundedCornerShape(8.dp))
-        )
+                .background(OpenStreamTheme.colors.surfaceElevated)
+        ) {
+            if (thumbImageRequest == null || !isThumbLoaded) {
+                OpenStreamPosterPlaceholder(
+                    title = item.movie.title,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+
+            if (thumbImageRequest != null) {
+                AsyncImage(
+                    model = thumbImageRequest,
+                    contentDescription = item.movie.title,
+                    contentScale = ContentScale.Crop,
+                    onSuccess = { isThumbLoaded = true },
+                    onError = { isThumbLoaded = false },
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+        }
 
         Spacer(modifier = Modifier.width(12.dp))
 

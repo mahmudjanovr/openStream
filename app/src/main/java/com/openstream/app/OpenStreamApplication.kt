@@ -7,7 +7,7 @@ import coil.disk.DiskCache
 import coil.memory.MemoryCache
 import com.openstream.app.core.di.AppContainer
 import com.openstream.app.core.di.DefaultAppContainer
-import okhttp3.OkHttpClient
+import com.openstream.app.data.remote.api.NetworkClient
 import java.io.File
 import java.util.concurrent.TimeUnit
 
@@ -22,7 +22,12 @@ class OpenStreamApplication : Application(), ImageLoaderFactory {
     }
 
     override fun newImageLoader(): ImageLoader {
-        val imageOkHttpClient = OkHttpClient.Builder()
+        // Share ConnectionPool and Dispatcher with NetworkClient while isolating image headers/interceptors
+        val imageOkHttpClient = NetworkClient.okHttpClient.newBuilder()
+            .apply {
+                interceptors().clear()
+                networkInterceptors().clear()
+            }
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(20, TimeUnit.SECONDS)
             .addInterceptor { chain ->
@@ -37,14 +42,14 @@ class OpenStreamApplication : Application(), ImageLoaderFactory {
             .okHttpClient(imageOkHttpClient)
             .memoryCache {
                 MemoryCache.Builder(this)
-                    .maxSizePercent(0.25)
+                    .maxSizePercent(0.20)
                     .strongReferencesEnabled(true)
                     .build()
             }
             .diskCache {
                 DiskCache.Builder()
                     .directory(File(cacheDir, "openstream_image_cache"))
-                    .maxSizeBytes(128L * 1024 * 1024) // 128 MB high-res poster disk cache
+                    .maxSizeBytes(128L * 1024 * 1024) // 128 MB poster disk cache
                     .build()
             }
             .crossfade(true)
