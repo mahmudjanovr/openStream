@@ -5,6 +5,7 @@ import com.openstream.app.data.repository.MovieCatalogRepositoryImpl
 import com.openstream.app.fake.FakeArchiveApiService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.resetMain
@@ -55,13 +56,16 @@ class SearchViewModelTest {
     }
 
     @Test
-    fun clearQuery_resetsState() = runTest(testDispatcher) {
-        viewModel.onQueryChanged("Nosferatu")
+    fun clearQuery_resetsStateAndHidesSuggestions() = runTest(testDispatcher) {
+        testDispatcher.scheduler.advanceUntilIdle()
+        viewModel.onQueryChanged("Metro")
         advanceTimeBy(350)
         testDispatcher.scheduler.advanceUntilIdle()
+        assertTrue(viewModel.searchSuggestions.value.isNotEmpty())
 
         viewModel.clearQuery()
         assertEquals("", viewModel.query.value)
+        assertTrue(viewModel.searchSuggestions.value.isEmpty())
         assertTrue(viewModel.searchState.value is UiState.Empty)
     }
 
@@ -73,6 +77,64 @@ class SearchViewModelTest {
         testDispatcher.scheduler.advanceUntilIdle()
 
         assertTrue(viewModel.searchSuggestions.value.any { it.contains("Metropolis", ignoreCase = true) })
+    }
+
+    @Test
+    fun onSuggestionSelected_updatesQueryClearsSuggestionsAndSearches() = runTest(testDispatcher) {
+        testDispatcher.scheduler.advanceUntilIdle()
+        viewModel.onQueryChanged("Metro")
+        advanceTimeBy(350)
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertTrue(viewModel.searchSuggestions.value.contains("Metropolis"))
+
+        viewModel.onSuggestionSelected("Metropolis")
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals("Metropolis", viewModel.query.value)
+        assertTrue(viewModel.searchSuggestions.value.isEmpty())
+        val state = viewModel.searchState.value
+        assertTrue("Expected UiState.Success after suggestion tap", state is UiState.Success)
+        assertTrue((state as UiState.Success).data.any { it.title == "Metropolis" })
+        assertTrue(catalogRepo.getRecentSearches().first().contains("Metropolis"))
+    }
+
+    @Test
+    fun setEraFilter_filtersSearchResultsByEra() = runTest(testDispatcher) {
+        testDispatcher.scheduler.advanceUntilIdle()
+        viewModel.onQueryChanged("Sci-Fi")
+        advanceTimeBy(350)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        viewModel.setEraFilter("2024-2026")
+        testDispatcher.scheduler.advanceUntilIdle()
+        val recentState = viewModel.searchState.value as UiState.Success
+        assertTrue(recentState.data.isNotEmpty())
+        assertTrue(recentState.data.all { it.year in 2024..2026 })
+
+        viewModel.setEraFilter("classic")
+        testDispatcher.scheduler.advanceUntilIdle()
+        val classicState = viewModel.searchState.value as UiState.Success
+        assertTrue(classicState.data.isNotEmpty())
+        assertTrue(classicState.data.all { it.year < 1980 })
+    }
+
+    @Test
+    fun recentSearches_recordSelectAndClear() = runTest(testDispatcher) {
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        viewModel.submitSearch("Nosferatu")
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals("Nosferatu", catalogRepo.getRecentSearches().first().first())
+
+        viewModel.clearQuery()
+        viewModel.onRecentSearchSelected("Nosferatu")
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals("Nosferatu", viewModel.query.value)
+        assertTrue(viewModel.searchState.value is UiState.Success)
+
+        viewModel.clearRecentSearches()
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertTrue(catalogRepo.getRecentSearches().first().isEmpty())
     }
 
     @Test

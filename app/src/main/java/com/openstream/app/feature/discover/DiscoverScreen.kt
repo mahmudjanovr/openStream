@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -24,25 +25,34 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.outlined.SearchOff
 import androidx.compose.material.ripple.rememberRipple
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.openstream.app.R
 import com.openstream.app.core.common.UiState
-import com.openstream.app.core.designsystem.component.MovieCardStyle
 import com.openstream.app.core.designsystem.component.OpenStreamBadge
 import com.openstream.app.core.designsystem.component.OpenStreamBadgeVariant
 import com.openstream.app.core.designsystem.component.OpenStreamEmptyState
@@ -60,7 +70,36 @@ private val genreFilters = listOf(
     Genre.NOIR to R.string.genre_noir,
     Genre.SCIFI_HORROR to R.string.genre_scifi,
     Genre.COMEDY to R.string.genre_comedy,
-    Genre.DRAMA to R.string.genre_drama
+    Genre.DRAMA to R.string.genre_drama,
+    Genre.ACTION to R.string.genre_action,
+    Genre.ANIMATION to R.string.genre_animation,
+    Genre.THRILLER to R.string.genre_thriller
+)
+
+private val eraOptions = listOf(
+    EraFilter.ALL to R.string.discover_era_all,
+    EraFilter.SILENT to R.string.discover_era_silent,
+    EraFilter.THIRTIES to R.string.discover_era_thirties,
+    EraFilter.FORTIES to R.string.discover_era_forties,
+    EraFilter.FIFTIES to R.string.discover_era_fifties,
+    EraFilter.SIXTIES_PLUS to R.string.discover_era_sixties_plus
+)
+
+private val runtimeOptions = listOf(
+    RuntimeFilter.ALL to R.string.discover_runtime_all,
+    RuntimeFilter.SHORT to R.string.discover_runtime_short,
+    RuntimeFilter.MEDIUM to R.string.discover_runtime_medium,
+    RuntimeFilter.LONG to R.string.discover_runtime_long,
+    RuntimeFilter.EPIC to R.string.discover_runtime_epic
+)
+
+private val sortOptions = listOf(
+    SortOrder.YEAR_DESC to R.string.discover_sort_year_desc,
+    SortOrder.YEAR_ASC to R.string.discover_sort_year_asc,
+    SortOrder.TITLE_ASC to R.string.discover_sort_title_asc,
+    SortOrder.TITLE_DESC to R.string.discover_sort_title_desc,
+    SortOrder.RUNTIME_ASC to R.string.discover_sort_runtime_asc,
+    SortOrder.RUNTIME_DESC to R.string.discover_sort_runtime_desc
 )
 
 @Composable
@@ -85,36 +124,107 @@ fun DiscoverScreen(
         LazyRow(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(vertical = OpenStreamTheme.spacing.medium),
+                .padding(top = OpenStreamTheme.spacing.small),
             contentPadding = PaddingValues(horizontal = OpenStreamTheme.spacing.medium),
             horizontalArrangement = Arrangement.spacedBy(OpenStreamTheme.spacing.small)
         ) {
             items(genreFilters, key = { it.first.name }) { (genre, labelRes) ->
                 val isSelected = uiState.selectedGenre == genre
-                val shape = CircleShape
-                val background = if (isSelected) OpenStreamTheme.colors.accent else OpenStreamTheme.colors.surfaceElevated
-                val textColor = if (isSelected) OpenStreamTheme.colors.background else OpenStreamTheme.colors.textPrimary
-                val borderColor = if (isSelected) OpenStreamTheme.colors.accent else OpenStreamTheme.colors.border
+                val label = stringResource(labelRes)
+                DiscoverFilterChip(
+                    label = label,
+                    isSelected = isSelected,
+                    onClick = { viewModel.selectGenre(genre) }
+                )
+            }
+        }
 
-                Box(
-                    modifier = Modifier
-                        .clip(shape)
-                        .background(background)
-                        .border(1.dp, borderColor, shape)
-                        .clickable(
-                            role = Role.Button,
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = rememberRipple(bounded = true),
-                            onClick = { viewModel.selectGenre(genre) }
+        // Compact Era, Runtime, Sort, and Reset Controls
+        LazyRow(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = OpenStreamTheme.spacing.small),
+            contentPadding = PaddingValues(horizontal = OpenStreamTheme.spacing.medium),
+            horizontalArrangement = Arrangement.spacedBy(OpenStreamTheme.spacing.small),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            item(key = "era_filter") {
+                val eraLabel = stringResource(
+                    eraOptions.first { it.first == uiState.selectedEra }.second
+                )
+                FilterDropdownChip(
+                    prefix = stringResource(R.string.discover_filter_era),
+                    selectedLabel = eraLabel,
+                    isActive = uiState.selectedEra != EraFilter.ALL,
+                    options = eraOptions,
+                    selectedOption = uiState.selectedEra,
+                    onSelect = viewModel::selectEra
+                )
+            }
+
+            item(key = "runtime_filter") {
+                val runtimeLabel = stringResource(
+                    runtimeOptions.first { it.first == uiState.selectedRuntime }.second
+                )
+                FilterDropdownChip(
+                    prefix = stringResource(R.string.discover_filter_runtime),
+                    selectedLabel = runtimeLabel,
+                    isActive = uiState.selectedRuntime != RuntimeFilter.ALL,
+                    options = runtimeOptions,
+                    selectedOption = uiState.selectedRuntime,
+                    onSelect = viewModel::selectRuntime
+                )
+            }
+
+            item(key = "sort_order") {
+                val sortLabel = stringResource(
+                    sortOptions.first { it.first == uiState.sortOrder }.second
+                )
+                FilterDropdownChip(
+                    prefix = stringResource(R.string.discover_filter_sort),
+                    selectedLabel = sortLabel,
+                    isActive = uiState.sortOrder != SortOrder.YEAR_DESC,
+                    options = sortOptions,
+                    selectedOption = uiState.sortOrder,
+                    onSelect = viewModel::selectSortOrder
+                )
+            }
+
+            if (uiState.hasActiveFilters) {
+                item(key = "reset_filters") {
+                    val resetLabel = stringResource(R.string.discover_reset_filters)
+                    val shape = CircleShape
+                    Row(
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = 48.dp)
+                            .clip(shape)
+                            .background(OpenStreamTheme.colors.surface)
+                            .border(1.dp, OpenStreamTheme.colors.accent, shape)
+                            .semantics {
+                                contentDescription = resetLabel
+                            }
+                            .clickable(
+                                role = Role.Button,
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = rememberRipple(bounded = true),
+                                onClick = viewModel::resetFilters
+                            )
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Refresh,
+                            contentDescription = null,
+                            tint = OpenStreamTheme.colors.accent,
+                            modifier = Modifier.size(16.dp)
                         )
-                        .padding(horizontal = 16.dp, vertical = 9.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = stringResource(labelRes),
-                        style = OpenStreamTheme.typography.labelMedium,
-                        color = textColor
-                    )
+                        Text(
+                            text = resetLabel,
+                            style = OpenStreamTheme.typography.labelMedium,
+                            color = OpenStreamTheme.colors.accent
+                        )
+                    }
                 }
             }
         }
@@ -133,14 +243,26 @@ fun DiscoverScreen(
                     OpenStreamErrorState(
                         title = stringResource(R.string.common_error_title),
                         message = state.message,
-                        onRetry = { viewModel.selectGenre(uiState.selectedGenre) }
+                        onRetry = viewModel::retryLoad
                     )
                 }
                 is UiState.Empty -> {
                     OpenStreamEmptyState(
                         icon = Icons.Outlined.SearchOff,
                         title = stringResource(R.string.discover_empty_title),
-                        description = stringResource(R.string.discover_empty_desc)
+                        description = stringResource(R.string.discover_empty_desc),
+                        actionText = if (uiState.hasActiveFilters) {
+                            stringResource(R.string.discover_reset_filters)
+                        } else {
+                            stringResource(R.string.common_retry)
+                        },
+                        onActionClick = {
+                            if (uiState.hasActiveFilters) {
+                                viewModel.resetFilters()
+                            } else {
+                                viewModel.retryLoad()
+                            }
+                        }
                     )
                 }
                 is UiState.Success -> {
@@ -150,13 +272,13 @@ fun DiscoverScreen(
                         contentPadding = PaddingValues(
                             start = OpenStreamTheme.spacing.medium,
                             end = OpenStreamTheme.spacing.medium,
-                            bottom = 88.dp
+                            bottom = 24.dp
                         ),
                         horizontalArrangement = Arrangement.spacedBy(OpenStreamTheme.spacing.medium),
                         verticalArrangement = Arrangement.spacedBy(OpenStreamTheme.spacing.medium)
                     ) {
-                        // Curated Banner Card at the top of the grid when viewing All
-                        if (uiState.selectedGenre == Genre.ALL) {
+                        // Curated Banner Card at the top of the grid when viewing unfiltered All
+                        if (!uiState.hasActiveFilters) {
                             item(span = { GridItemSpan(maxLineSpan) }) {
                                 ArchivalMovementBanner(
                                     title = stringResource(R.string.discover_spotlight_title),
@@ -174,6 +296,131 @@ fun DiscoverScreen(
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DiscoverFilterChip(
+    label: String,
+    isSelected: Boolean,
+    onClick: () -> Unit
+) {
+    val shape = CircleShape
+    val background = if (isSelected) OpenStreamTheme.colors.accent else OpenStreamTheme.colors.surfaceElevated
+    val textColor = if (isSelected) OpenStreamTheme.colors.background else OpenStreamTheme.colors.textPrimary
+    val borderColor = if (isSelected) OpenStreamTheme.colors.accent else OpenStreamTheme.colors.border
+
+    Box(
+        modifier = Modifier
+            .defaultMinSize(minHeight = 48.dp)
+            .clip(shape)
+            .background(background)
+            .border(1.dp, borderColor, shape)
+            .semantics {
+                selected = isSelected
+                contentDescription = label
+            }
+            .clickable(
+                role = Role.Button,
+                interactionSource = remember { MutableInteractionSource() },
+                indication = rememberRipple(bounded = true),
+                onClick = onClick
+            )
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = label,
+            style = OpenStreamTheme.typography.labelMedium,
+            color = textColor
+        )
+    }
+}
+
+@Composable
+private fun <T> FilterDropdownChip(
+    prefix: String,
+    selectedLabel: String,
+    isActive: Boolean,
+    options: List<Pair<T, Int>>,
+    selectedOption: T,
+    onSelect: (T) -> Unit
+) {
+    var expanded by remember { mutableStateOf(false) }
+    val shape = CircleShape
+    val background = if (isActive) OpenStreamTheme.colors.accent.copy(alpha = 0.16f) else OpenStreamTheme.colors.surface
+    val borderColor = if (isActive) OpenStreamTheme.colors.accent else OpenStreamTheme.colors.border
+    val textColor = if (isActive) OpenStreamTheme.colors.accent else OpenStreamTheme.colors.textPrimary
+    val chipText = "$prefix: $selectedLabel"
+
+    Box {
+        Row(
+            modifier = Modifier
+                .defaultMinSize(minHeight = 48.dp)
+                .clip(shape)
+                .background(background)
+                .border(1.dp, borderColor, shape)
+                .semantics {
+                    selected = isActive
+                    contentDescription = chipText
+                }
+                .clickable(
+                    role = Role.Button,
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = rememberRipple(bounded = true),
+                    onClick = { expanded = true }
+                )
+                .padding(start = 14.dp, end = 10.dp, top = 10.dp, bottom = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = chipText,
+                style = OpenStreamTheme.typography.labelMedium,
+                color = textColor
+            )
+            Icon(
+                imageVector = Icons.Default.ArrowDropDown,
+                contentDescription = null,
+                tint = textColor,
+                modifier = Modifier.size(18.dp)
+            )
+        }
+
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+            modifier = Modifier.background(OpenStreamTheme.colors.surfaceElevated)
+        ) {
+            options.forEach { (option, labelRes) ->
+                val isCurrent = option == selectedOption
+                val optionLabel = stringResource(labelRes)
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            text = optionLabel,
+                            style = OpenStreamTheme.typography.bodyMedium,
+                            color = if (isCurrent) OpenStreamTheme.colors.accent else OpenStreamTheme.colors.textPrimary
+                        )
+                    },
+                    trailingIcon = if (isCurrent) {
+                        {
+                            Icon(
+                                imageVector = Icons.Default.Check,
+                                contentDescription = null,
+                                tint = OpenStreamTheme.colors.accent,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    } else {
+                        null
+                    },
+                    onClick = {
+                        expanded = false
+                        onSelect(option)
+                    }
+                )
             }
         }
     }
@@ -211,7 +458,7 @@ private fun ArchivalMovementBanner(
                 )
                 Spacer(modifier = Modifier.width(OpenStreamTheme.spacing.small))
                 OpenStreamBadge(
-                    text = "CURATED MOVEMENT",
+                    text = stringResource(R.string.discover_curated_movement),
                     variant = OpenStreamBadgeVariant.Gold
                 )
             }

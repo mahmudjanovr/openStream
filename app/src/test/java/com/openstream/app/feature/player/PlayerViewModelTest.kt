@@ -239,6 +239,36 @@ class PlayerViewModelTest {
         viewModel.retryPlayback()
         assertEquals(1, fakePlayer.retryCount)
     }
+
+    @Test
+    fun loadMovieAndStartPlayback_missingStream_emitsErrorWithoutPlayingAndRecoversOnRetry() = runTest(testDispatcher) {
+        var resolvedUrl = ""
+        val flakyStreamCatalog = object : com.openstream.app.domain.repository.MovieCatalogRepository by catalogRepo {
+            override suspend fun resolveStreamUrl(movie: Movie): String = resolvedUrl
+        }
+
+        val viewModel = PlayerViewModel(
+            movieId = "metropolis-1927",
+            catalogRepository = flakyStreamCatalog,
+            playbackHistoryRepository = historyRepo,
+            userPreferencesRepository = prefsRepo,
+            playerManager = fakePlayer,
+            persistenceScope = persistenceScope
+        )
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertTrue("Expected UiState.Error when stream cannot be resolved", viewModel.uiState.value is UiState.Error)
+        assertEquals("Must not call prepareAndPlay when stream is blank", 0, fakePlayer.prepareCount)
+
+        // Retry once stream becomes available
+        resolvedUrl = "https://archive.org/download/metropolis/metropolis.mp4"
+        viewModel.loadMovieAndStartPlayback()
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertTrue("Expected UiState.Success after retry succeeds", viewModel.uiState.value is UiState.Success)
+        assertEquals(1, fakePlayer.prepareCount)
+        assertEquals(resolvedUrl, fakePlayer.preparedUrl)
+    }
 }
 
 private class RecordingPlaybackHistoryRepository(

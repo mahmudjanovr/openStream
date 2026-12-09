@@ -28,11 +28,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
-import coil.compose.SubcomposeAsyncImage
 import coil.request.CachePolicy
 import coil.request.ImageRequest
 import com.openstream.app.R
@@ -61,11 +64,40 @@ fun OpenStreamMovieCard(
 
     val shape = OpenStreamTheme.shapes.medium
     val aspectRatio = if (cardStyle == MovieCardStyle.Portrait) 2f / 3f else 16f / 9f
+    val context = LocalContext.current
+    val imageUrl = if (cardStyle == MovieCardStyle.Landscape && movie.backdropUrl.isNotBlank()) {
+        movie.backdropUrl
+    } else {
+        movie.posterUrl.ifBlank { movie.backdropUrl.ifBlank { movie.heroImageUrl } }
+    }
+    val imageRequest = remember(context, imageUrl) {
+        if (imageUrl.isNotBlank()) {
+            ImageRequest.Builder(context)
+                .data(imageUrl)
+                .crossfade(200)
+                .diskCachePolicy(CachePolicy.ENABLED)
+                .memoryCachePolicy(CachePolicy.ENABLED)
+                .build()
+        } else {
+            null
+        }
+    }
+    val cardDescription = if (showProgress && movie.playbackProgressPercentage != null) {
+        val percentInt = (movie.playbackProgressPercentage * 100).toInt()
+        "${movie.title}, ${movie.year}, ${movie.genre}, ${stringResource(R.string.home_progress_label, percentInt)}"
+    } else {
+        "${movie.title}, ${movie.year}, ${movie.genre}"
+    }
 
     Column(
         modifier = cardModifier
             .clip(shape)
+            .semantics(mergeDescendants = true) {
+                contentDescription = cardDescription
+                role = Role.Button
+            }
             .clickable(
+                role = Role.Button,
                 interactionSource = remember { MutableInteractionSource() },
                 indication = rememberRipple(bounded = true, color = OpenStreamTheme.colors.accent),
                 onClick = onClick
@@ -79,39 +111,16 @@ fun OpenStreamMovieCard(
                 .background(OpenStreamTheme.colors.surfaceElevated)
                 .border(1.dp, OpenStreamTheme.colors.border, shape)
         ) {
-            val imageUrl = if (cardStyle == MovieCardStyle.Landscape && movie.backdropUrl.isNotBlank()) {
-                movie.backdropUrl
-            } else {
-                movie.posterUrl.ifBlank { movie.backdropUrl.ifBlank { movie.heroImageUrl } }
-            }
+            OpenStreamPosterPlaceholder(
+                title = movie.title,
+                modifier = Modifier.fillMaxSize()
+            )
 
-            if (imageUrl.isNotBlank()) {
-                SubcomposeAsyncImage(
-                    model = ImageRequest.Builder(LocalContext.current)
-                        .data(imageUrl)
-                        .crossfade(200)
-                        .diskCachePolicy(CachePolicy.ENABLED)
-                        .memoryCachePolicy(CachePolicy.ENABLED)
-                        .build(),
-                    contentDescription = stringResource(R.string.content_desc_movie_poster, movie.title),
+            if (imageRequest != null) {
+                AsyncImage(
+                    model = imageRequest,
+                    contentDescription = null,
                     contentScale = ContentScale.Crop,
-                    loading = {
-                        OpenStreamPosterPlaceholder(
-                            title = movie.title,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    },
-                    error = {
-                        OpenStreamPosterPlaceholder(
-                            title = movie.title,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    },
-                    modifier = Modifier.fillMaxSize()
-                )
-            } else {
-                OpenStreamPosterPlaceholder(
-                    title = movie.title,
                     modifier = Modifier.fillMaxSize()
                 )
             }

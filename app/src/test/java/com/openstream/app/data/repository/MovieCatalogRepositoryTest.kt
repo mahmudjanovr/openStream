@@ -1,11 +1,21 @@
 package com.openstream.app.data.repository
 
+import com.openstream.app.data.remote.api.TvMazeApiService
+import com.openstream.app.data.remote.dto.TvMazeCountryDto
+import com.openstream.app.data.remote.dto.TvMazeEpisodeDto
+import com.openstream.app.data.remote.dto.TvMazeImageDto
+import com.openstream.app.data.remote.dto.TvMazeNetworkDto
+import com.openstream.app.data.remote.dto.TvMazeRatingDto
+import com.openstream.app.data.remote.dto.TvMazeSearchResultDto
+import com.openstream.app.data.remote.dto.TvMazeShowDto
 import com.openstream.app.domain.model.Genre
 import com.openstream.app.fake.FakeArchiveApiService
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -14,9 +24,36 @@ class MovieCatalogRepositoryTest {
 
     private lateinit var repository: MovieCatalogRepositoryImpl
 
+    private class FakeTvMazeApiService(
+        private val searchResults: List<TvMazeSearchResultDto> = emptyList(),
+        private val showDetailsById: Map<Long, TvMazeShowDto> = emptyMap(),
+        private val episodesByShowId: Map<Long, List<TvMazeEpisodeDto>> = emptyMap(),
+        private val throwOnDetails: Boolean = false,
+        private val throwOnEpisodes: Boolean = false
+    ) : TvMazeApiService {
+        var detailsCalls = 0
+        var episodesCalls = 0
+
+        override suspend fun getShows(page: Int): List<TvMazeShowDto> = emptyList()
+        override suspend fun searchShows(query: String): List<TvMazeSearchResultDto> = searchResults
+        override suspend fun getShowDetails(showId: Long): TvMazeShowDto {
+            detailsCalls++
+            if (throwOnDetails) throw RuntimeException("TVmaze details error")
+            return showDetailsById[showId] ?: throw NoSuchElementException("Show $showId not found")
+        }
+        override suspend fun getShowEpisodes(showId: Long): List<TvMazeEpisodeDto> {
+            episodesCalls++
+            if (throwOnEpisodes) throw RuntimeException("TVmaze episodes error")
+            return episodesByShowId[showId] ?: emptyList()
+        }
+    }
+
     @Before
     fun setup() {
-        repository = MovieCatalogRepositoryImpl(apiService = FakeArchiveApiService())
+        repository = MovieCatalogRepositoryImpl(
+            apiService = FakeArchiveApiService(),
+            tvMazeApiService = FakeTvMazeApiService()
+        )
     }
 
     @Test
@@ -46,6 +83,25 @@ class MovieCatalogRepositoryTest {
     }
 
     @Test
+    fun getMoviesByGenre_coversActionAnimationThrillerAndNoir() = runTest {
+        assertTrue(repository.getMoviesByGenre(Genre.ACTION).first().isNotEmpty())
+        assertTrue(repository.getMoviesByGenre(Genre.ANIMATION).first().isNotEmpty())
+        assertTrue(repository.getMoviesByGenre(Genre.THRILLER).first().isNotEmpty())
+        assertTrue(repository.getMoviesByGenre(Genre.NOIR).first().isNotEmpty())
+    }
+
+    @Test
+    fun catalogMetadata_clearedDuplicatePostersUseEmptyPlaceholder() = runTest {
+        val ids = listOf("mickey-17-2025", "superman-2025", "tv_severance-2022")
+        for (id in ids) {
+            val movie = repository.getMovieById(id).first()
+            assertNotNull("Expected catalog item $id", movie)
+            assertTrue("Expected blank posterUrl for $id", movie!!.posterUrl.isEmpty())
+            assertTrue("Expected blank backdropUrl for $id", movie.backdropUrl.isEmpty())
+        }
+    }
+
+    @Test
     fun searchMovies_findsByTitleAndDirector() = runTest {
         val titleResults = repository.searchMovies("Nosferatu").first()
         assertEquals(1, titleResults.size)
@@ -57,6 +113,84 @@ class MovieCatalogRepositoryTest {
 
         val emptyResults = repository.searchMovies("NonExistentMovie12345").first()
         assertTrue(emptyResults.isEmpty())
+    }
+
+    @Test
+    fun searchWithFilters_mergesLocalTvMazeAndArchiveResultsWithoutDuplicates() = runTest {
+        val tvShow = TvMazeShowDto(
+            id = 9001L,
+            name = "Chaplin Chronicles",
+            language = "English",
+            genres = listOf("Comedy"),
+            premiered = "2024-01-15"
+        )
+        val mergedRepo = MovieCatalogRepositoryImpl(
+            apiService = FakeArchiveApiService(),
+            tvMazeApiService = FakeTvMazeApiService(
+                searchResults = listOf(
+                    TvMazeSearchResultDto(score = 1.0, show = tvShow),
+                    TvMazeSearchResultDto(score = 0.9, show = tvShow)
+                )
+            )
+        )
+
+        val emissions = mergedRepo.searchWithFilters("Chaplin").toList()
+        assertTrue("Expected at least 3 emissions (local, TVmaze, Archive)", emissions.size >= 3)
+
+        val finalResults = emissions.last()
+        val ids = finalResults.map { it.id }
+        assertEquals("Merged results must be deduplicated by ID", ids.distinct().size, ids.size)
+        assertTrue("Expected local Chaplin movie in merged results", ids.any { it.contains("kid") || it.contains("gold-rush") || it.contains("chaplin") })
+        assertTrue("Expected TVmaze result to be preserved after Archive emission", ids.contains("tvmaze_9001"))
+        assertTrue("Expected Archive result in merged results", ids.contains("charlie_chaplin_film_fest"))
+    }
+
+    @Test
+    fun searchWithFilters_repeatedArchiveSearchDoesNotDisappearAfterCaching() = runTest {
+        val firstRun = repository.searchWithFilters("Chaplin").toList().last()
+        assertTrue(
+            "Expected Archive film on first search",
+            firstRun.any { it.id == "charlie_chaplin_film_fest" }
+        )
+
+        val secondRun = repository.searchWithFilters("Chaplin").toList().last()
+        assertTrue(
+            "Expected Archive film to still appear on second search after caching",
+            secondRun.any { it.id == "charlie_chaplin_film_fest" }
+        )
+    }
+
+    @Test
+    fun searchWithFilters_appliesLanguageFilterAcrossLocalAndRemote() = runTest {
+        val englishShow = TvMazeShowDto(
+            id = 501L,
+            name = "Chaplin Documentary",
+            language = "English",
+            genres = listOf("Drama")
+        )
+        val japaneseShow = TvMazeShowDto(
+            id = 502L,
+            name = "Chaplin in Tokyo",
+            language = "Japanese",
+            genres = listOf("Drama")
+        )
+        val langRepo = MovieCatalogRepositoryImpl(
+            apiService = FakeArchiveApiService(),
+            tvMazeApiService = FakeTvMazeApiService(
+                searchResults = listOf(
+                    TvMazeSearchResultDto(score = 1.0, show = englishShow),
+                    TvMazeSearchResultDto(score = 0.9, show = japaneseShow)
+                )
+            )
+        )
+
+        val japaneseResults = langRepo.searchWithFilters("Chaplin", language = "ja").toList().last()
+        assertEquals(listOf("tvmaze_502"), japaneseResults.map { it.id })
+
+        val englishResults = langRepo.searchWithFilters("Chaplin", language = "en").toList().last()
+        assertTrue(englishResults.any { it.id == "tvmaze_501" })
+        assertTrue(englishResults.any { it.id == "charlie_chaplin_film_fest" })
+        assertTrue(englishResults.none { it.id == "tvmaze_502" })
     }
 
     @Test
@@ -186,5 +320,124 @@ class MovieCatalogRepositoryTest {
         val year2024 = repository.searchWithFilters("Dune", year = 2024).first()
         assertTrue(year2024.isNotEmpty())
         assertEquals(2024, year2024.first().year)
+    }
+
+    @Test
+    fun getMovieDetails_uncachedTvMazeShow_fetchesShowMapsEpisodesAndPreservesMetadata() = runTest {
+        val showDto = TvMazeShowDto(
+            id = 4040L,
+            name = "Dark Horizon",
+            genres = listOf("Sci-Fi", "Drama"),
+            premiered = "2024-05-10",
+            runtime = 55,
+            rating = TvMazeRatingDto(average = 8.6),
+            network = TvMazeNetworkDto(
+                id = 10L,
+                name = "HBO",
+                country = TvMazeCountryDto(name = "United States", code = "US")
+            ),
+            image = TvMazeImageDto(
+                medium = "https://example.com/medium.jpg",
+                original = "https://example.com/original.jpg"
+            ),
+            summary = "<p>A gripping mystery across dimensions.</p>"
+        )
+        val episodes = listOf(
+            TvMazeEpisodeDto(id = 1L, name = "Arrival", season = 1, number = 1, runtime = 54, airdate = "2024-05-10"),
+            TvMazeEpisodeDto(id = 2L, name = "Signal", season = 1, number = 2, runtime = 56, airdate = "2024-05-17"),
+            TvMazeEpisodeDto(id = 3L, name = "Threshold", season = 2, number = 1, runtime = 60, airdate = "2025-05-01")
+        )
+        val fakeTvMaze = FakeTvMazeApiService(
+            showDetailsById = mapOf(4040L to showDto),
+            episodesByShowId = mapOf(4040L to episodes)
+        )
+        val repo = MovieCatalogRepositoryImpl(
+            apiService = FakeArchiveApiService(),
+            tvMazeApiService = fakeTvMaze
+        )
+
+        val details = repo.getMovieDetails("tvmaze_4040").first()
+        assertNotNull(details)
+        assertEquals("Dark Horizon", details!!.movie.title)
+        assertEquals("HBO", details.director)
+        assertEquals(listOf("Sci-Fi", "Drama"), details.genres)
+        assertEquals("https://example.com/original.jpg", details.movie.posterUrl)
+        assertNotNull(details.metadata)
+        assertEquals(2, details.seasons.size)
+        assertEquals(2, details.seasons[0].episodes.size)
+        assertEquals("Arrival", details.seasons[0].episodes[0].name)
+        assertEquals(1, details.seasons[1].episodes.size)
+        assertEquals(1, fakeTvMaze.detailsCalls)
+        assertEquals(1, fakeTvMaze.episodesCalls)
+
+        // Second call uses cache without duplicate network requests
+        val cachedDetails = repo.getMovieDetails("tvmaze_4040").first()
+        assertEquals(details, cachedDetails)
+        assertEquals(1, fakeTvMaze.detailsCalls)
+        assertEquals(1, fakeTvMaze.episodesCalls)
+    }
+
+    @Test
+    fun getMovieDetails_tvMazeEpisodesFailure_returnsShowWithoutFabricatingEpisodes() = runTest {
+        val showDto = TvMazeShowDto(
+            id = 5050L,
+            name = "Silent Signal",
+            genres = listOf("Thriller"),
+            network = TvMazeNetworkDto(id = 2L, name = "BBC")
+        )
+        val fakeTvMaze = FakeTvMazeApiService(
+            showDetailsById = mapOf(5050L to showDto),
+            throwOnEpisodes = true
+        )
+        val repo = MovieCatalogRepositoryImpl(
+            apiService = FakeArchiveApiService(),
+            tvMazeApiService = fakeTvMaze
+        )
+
+        val details = repo.getMovieDetails("tvmaze_5050").first()
+        assertNotNull(details)
+        assertEquals("Silent Signal", details!!.movie.title)
+        assertEquals("BBC", details.director)
+        assertTrue("Must not fabricate episodes on API failure", details.seasons.isEmpty())
+    }
+
+    @Test
+    fun getMovieDetails_tvMazeMissingShowOrInvalidId_returnsNullWithoutArchiveFallback() = runTest {
+        val fakeTvMaze = FakeTvMazeApiService(throwOnDetails = true)
+        val repo = MovieCatalogRepositoryImpl(
+            apiService = FakeArchiveApiService(),
+            tvMazeApiService = fakeTvMaze
+        )
+
+        assertNull(repo.getMovieDetails("tvmaze_99999").first())
+        assertNull(repo.getMovieDetails("tvmaze_not_a_number").first())
+    }
+
+    @Test
+    fun resolveStreamUrl_onMissingStreamOrApiFailure_returnsEmptyWithoutWrongMovieFallback() = runTest {
+        val failingArchive = FakeArchiveApiService().apply { shouldThrowError = true }
+        val repo = MovieCatalogRepositoryImpl(
+            apiService = failingArchive,
+            tvMazeApiService = FakeTvMazeApiService()
+        )
+        val movieWithoutDirectStream = com.openstream.app.domain.model.Movie(
+            id = "missing-stream-movie",
+            title = "Missing Stream Film",
+            streamUrl = ""
+        )
+
+        val resolvedOnFailure = repo.resolveStreamUrl(movieWithoutDirectStream)
+        assertEquals("", resolvedOnFailure)
+        assertTrue("Must never fall back to another movie", !resolvedOnFailure.contains("his_girl_friday"))
+
+        // Non-existent Archive ID also returns empty string
+        val normalRepo = MovieCatalogRepositoryImpl(
+            apiService = FakeArchiveApiService(),
+            tvMazeApiService = FakeTvMazeApiService()
+        )
+        val resolvedMissing = normalRepo.resolveStreamUrl(
+            movieWithoutDirectStream.copy(id = "non-existent-id")
+        )
+        assertEquals("", resolvedMissing)
     }
 }

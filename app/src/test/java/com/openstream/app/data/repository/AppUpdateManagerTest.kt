@@ -298,6 +298,87 @@ class AppUpdateManagerTest {
     }
 
     @Test
+    fun startDownload_missingBlankOrMalformedSha256_isRejectedWithoutDownloading() = runTest {
+        val apkUrl = "https://updates.openstream.org/openStream.apk"
+        mockResponses[apkUrl] = 200 to "MOCK_APK_BYTES".toByteArray()
+
+        val invalidHashes = listOf(
+            null,
+            "",
+            "   ",
+            "a".repeat(63),
+            "a".repeat(65),
+            "g".repeat(64),
+            "0123456789abcdef".repeat(3) + "0123456789abcdeZ"
+        )
+
+        val manager = createManager(installedVersion = 2)
+        invalidHashes.forEach { badHash ->
+            manager.resetDownloadState()
+            val manifest = UpdateManifest(
+                versionCode = 3,
+                versionName = "1.2.0",
+                apkUrl = apkUrl,
+                sha256 = badHash
+            )
+            manager.startDownload(manifest)
+
+            val state = manager.downloadState.value
+            assertTrue("Expected Error for sha256='$badHash' but got $state", state is UpdateDownloadState.Error)
+            assertFalse((state as UpdateDownloadState.Error).canRetry)
+            val finalFile = File(File(tempDir, "updates"), "openStream_3.apk")
+            assertFalse("Must not create APK file for invalid sha256", finalFile.exists())
+        }
+    }
+
+    @Test
+    fun startDownload_corruptedCachedApk_deletesCorruptedFileAndVerifiesFreshDownload() = runTest {
+        val apkUrl = "https://updates.openstream.org/openStream.apk"
+        val validApkBytes = "GENUINE_SIGNED_APK_V1.2.0".toByteArray()
+        val validSha256 = sha256Hex(validApkBytes)
+        mockResponses[apkUrl] = 200 to validApkBytes
+
+        val updatesDir = File(tempDir, "updates").apply { mkdirs() }
+        val cachedFile = File(updatesDir, "openStream_3.apk")
+        cachedFile.writeBytes("CORRUPTED_CACHED_BYTES".toByteArray())
+
+        val manifest = UpdateManifest(
+            versionCode = 3,
+            versionName = "1.2.0",
+            apkUrl = apkUrl,
+            sha256 = validSha256
+        )
+
+        val manager = createManager(installedVersion = 2)
+        manager.startDownload(manifest)
+
+        val state = manager.downloadState.value
+        assertTrue("Expected ReadyToInstall after replacing corrupted cache", state is UpdateDownloadState.ReadyToInstall)
+        assertEquals(validSha256, sha256Hex((state as UpdateDownloadState.ReadyToInstall).apkFile.readBytes()))
+    }
+
+    @Test
+    fun installApk_afterVerificationFailure_doesNotInstallDeletedFile() = runTest {
+        val apkUrl = "https://updates.openstream.org/openStream.apk"
+        mockResponses[apkUrl] = 200 to "TAMPERED_APK".toByteArray()
+
+        val manifest = UpdateManifest(
+            versionCode = 3,
+            versionName = "1.2.0",
+            apkUrl = apkUrl,
+            sha256 = "f".repeat(64)
+        )
+
+        val manager = createManager(installedVersion = 2)
+        manager.startDownload(manifest)
+
+        assertTrue(manager.downloadState.value is UpdateDownloadState.Error)
+        val targetFile = File(File(tempDir, "updates"), "openStream_3.apk")
+        assertFalse(targetFile.exists())
+        assertTrue(manager.installApk(targetFile).isFailure)
+    }
+
+    @Test
     fun resetDownloadState_restoresIdle() = runTest {
         val manager = createManager(installedVersion = 2)
         manager.resetDownloadState()

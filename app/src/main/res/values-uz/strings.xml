@@ -33,6 +33,25 @@
     <string name="home_section_classics">Ommabop durdonalar</string>
     <string name="home_continue_eyebrow">TOMOSHANI DAVOM ETTIRISH</string>
     <string name="home_progress_label">%1$d%% ko‘rildi</string>
+    <string name="home_section_trending">Hozir urfda</string>
+    <string name="home_eyebrow_trending">KUNNING ENG SARALARI</string>
+    <string name="home_section_popular_movies">Ommabop filmlar</string>
+    <string name="home_eyebrow_popular_movies">TOMOSHABINLAR TANLOVI</string>
+    <string name="home_section_now_playing">Kinoteatrlarda namoyishda</string>
+    <string name="home_eyebrow_now_playing">KINOTEATRLARDA</string>
+    <string name="home_section_recently_released">Yaqinda chiqqanlar</string>
+    <string name="home_eyebrow_recently_released">2020 – 2026 PREMYERALAR</string>
+    <string name="home_section_upcoming">Tez kunda</string>
+    <string name="home_eyebrow_upcoming">TEZ ORADA KINOTEATRLARDA</string>
+    <string name="home_section_top_rated">Yuqori reytingli</string>
+    <string name="home_eyebrow_top_rated">TANQIDCHILAR E’TIROFI</string>
+    <string name="home_section_popular_tv">Ommabop seriallar</string>
+    <string name="home_eyebrow_popular_tv">ENG YAXSHI SERIALLAR</string>
+    <string name="home_section_classic_cinema">Klassik kino</string>
+    <string name="home_eyebrow_classic_cinema">ERKIN ARXIV DURDONALARI (TO‘G‘RIDAN-TO‘G‘RI EFIR)</string>
+    <string name="home_eyebrow_recommended">SHAXSIY TAVSIYALAR</string>
+    <string name="home_empty_title">Hozircha tomosha qilishga hech narsa yo‘q</string>
+    <string name="home_empty_desc">Katalog lentasi hozircha bo‘sh. Film va seriallarni yuklash uchun qayta urinib ko‘ring.</string>
 
     <!-- Discover -->
     <string name="discover_title">Arxiv katalogi</string>
@@ -43,6 +62,31 @@
     <string name="genre_scifi">Fantastika va Dahshat</string>
     <string name="genre_comedy">Komediya</string>
     <string name="genre_drama">Drama</string>
+    <string name="genre_action">Jangari</string>
+    <string name="genre_animation">Animatsiya</string>
+    <string name="genre_thriller">Triller</string>
+    <string name="discover_curated_movement">SARALANGAN YO‘NALISH</string>
+    <string name="discover_filter_era">Davr</string>
+    <string name="discover_filter_runtime">Davomiylik</string>
+    <string name="discover_filter_sort">Saralash</string>
+    <string name="discover_reset_filters">Filtrlarni tiklash</string>
+    <string name="discover_era_all">Barcha davrlar</string>
+    <string name="discover_era_silent">Ovozsiz (&lt;=1929)</string>
+    <string name="discover_era_thirties">1930-yillar</string>
+    <string name="discover_era_forties">1940-yillar</string>
+    <string name="discover_era_fifties">1950-yillar</string>
+    <string name="discover_era_sixties_plus">1960-yillar+</string>
+    <string name="discover_runtime_all">Istalgan</string>
+    <string name="discover_runtime_short">60 daq gacha</string>
+    <string name="discover_runtime_medium">60 – 90 daq</string>
+    <string name="discover_runtime_long">91 – 120 daq</string>
+    <string name="discover_runtime_epic">120 daq dan ortiq</string>
+    <string name="discover_sort_year_desc">Avval yangilari</string>
+    <string name="discover_sort_year_asc">Avval eskilari</string>
+    <string name="discover_sort_title_asc">Nomi A–Z</string>
+    <string name="discover_sort_title_desc">Nomi Z–A</string>
+    <string name="discover_sort_runtime_asc">Avval qisqalari</string>
+    <string name="discover_sort_runtime_desc">Avval uzunlari</string>
     <string name="discover_empty_title">Durdonalar topilmadi</string>
     <string name="discover_empty_desc">Tanlangan toifa bo‘yicha katalogda hozircha filmlar mavjud emas.</string>
     <string name="discover_spotlight_title">Ekspressionizm va soyalar</string>
@@ -56,6 +100,14 @@
     <string name="search_empty_prompt">Ommaviy mulkdagi klassik filmlarni nomi, rejissyori, aktyorlari yoki davri bo‘yicha qidiring.</string>
     <string name="search_no_results_title">Filmlar topilmadi</string>
     <string name="search_no_results_desc">Boshqa kalit so‘zlar, familiyalar yoki chiqarilgan yil bo‘yicha qidirib ko‘ring.</string>
+    <string name="search_filter_all">Barchasi</string>
+    <string name="search_filter_movies">Filmlar</string>
+    <string name="search_filter_tv">Seriallar</string>
+    <string name="search_era_all">Barcha davrlar</string>
+    <string name="search_era_recent">2024 – 2026</string>
+    <string name="search_era_2020s">2020 – 2023</string>
+    <string name="search_era_classic">Klassika (&lt;1980)</string>
+    <string name="search_suggestions_title">Takliflar</string>
 
     <!-- Library -->
     <string name="library_title">Shaxsiy kutubxona</string>
@@ -86,6 +138,31 @@
     <string name="detail_country">Mamlakat: %1$s</string>
     <string name="detail_share">Ulashish</string>
     <string name="detail_badge_year">%1$d</string>
+    <string name="detail_action_resume">Davom ettirish</string>
+    <string name="detail_action_go_back">Orqaga</string>
+    <string name="detail_action_official_trailer">Rasmiy treyler</string>
+    <string name="detail_badge_tv_series">SERIAL</string>
+    <string name="detail_section_where_to_stream">Qayerda tomosha qilish</string>
+    <string name="detail_section_episodes_guide">Qismlar ro‘yxati</string>
+    <string name="detail_season_title">%1$d-mavsum</string>
+    <string name="detail_episode_item">%1$d-qism: %2$s</string>
+    <string name="detail_season_no_episodes">Ushbu mavsum uchun qismlar hali kiritilmagan.</string>
+    <string name="detail_series_episodes_unavailable">Ushbu serial uchun qismlar ro‘yxati hozircha mavjud emas.</string>
+    <string name="detail_section_metadata_source">Metadata va manba</string>
+    <string name="detail_metadata_verified_source">%1$s bazasidan tasdiqlangan metadata</string>
+    <string name="detail_not_found_title">Ma’lumot topilmadi</string>
+    <string name="detail_not_found_desc">Ushbu film yoki serial bo‘yicha ma’lumot topilmadi. Hozircha mavjud bo‘lmasligi mumkin.</string>
+    <string name="detail_section_cast_crew">Ijodkorlar va aktyorlar</string>
+    <string name="detail_crew_director_label">Rejissyor</string>
+    <string name="detail_section_details">Tafsilotlar</string>
+    <string name="detail_meta_genres">Janrlar</string>
+    <string name="detail_meta_release">Chiqarilgan</string>
+    <string name="detail_meta_runtime">Davomiylik</string>
+    <string name="detail_meta_rating">Reyting</string>
+    <string name="detail_meta_country">Mamlakat</string>
+    <string name="detail_meta_production">Ishlab chiqarish</string>
+    <string name="detail_meta_source">Manba</string>
+    <string name="detail_related_empty">Hozircha o‘xshash filmlar mavjud emas.</string>
 
     <!-- Player -->
     <string name="player_buffering">Arxiv oqimi yuklanmoqda…</string>

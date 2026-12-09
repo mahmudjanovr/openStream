@@ -7,6 +7,8 @@ import com.openstream.app.core.common.UiState
 import com.openstream.app.domain.model.Genre
 import com.openstream.app.domain.model.Movie
 import com.openstream.app.domain.repository.MovieCatalogRepository
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -19,7 +21,13 @@ data class DiscoverUiState(
     val selectedRuntime: RuntimeFilter = RuntimeFilter.ALL,
     val sortOrder: SortOrder = SortOrder.YEAR_DESC,
     val moviesState: UiState<List<Movie>> = UiState.Loading
-)
+) {
+    val hasActiveFilters: Boolean
+        get() = selectedGenre != Genre.ALL ||
+            selectedEra != EraFilter.ALL ||
+            selectedRuntime != RuntimeFilter.ALL ||
+            sortOrder != SortOrder.YEAR_DESC
+}
 
 class DiscoverViewModel(
     private val catalogRepository: MovieCatalogRepository
@@ -29,18 +37,26 @@ class DiscoverViewModel(
     val uiState: StateFlow<DiscoverUiState> = _uiState.asStateFlow()
 
     private var allCatalogMovies: List<Movie> = emptyList()
+    private var loadJob: Job? = null
 
     init {
         loadInitialCatalog()
     }
 
+    fun retryLoad() {
+        loadInitialCatalog()
+    }
+
     private fun loadInitialCatalog() {
-        viewModelScope.launch {
+        loadJob?.cancel()
+        loadJob = viewModelScope.launch {
             _uiState.value = _uiState.value.copy(moviesState = UiState.Loading)
             try {
                 val movies = catalogRepository.getMoviesByGenre(Genre.ALL).firstOrNull() ?: emptyList()
                 allCatalogMovies = movies
                 applyFilters()
+            } catch (e: CancellationException) {
+                throw e
             } catch (t: Throwable) {
                 _uiState.value = _uiState.value.copy(
                     moviesState = UiState.Error(t.message ?: "Failed to load catalog", t)

@@ -38,6 +38,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -54,6 +55,7 @@ import com.openstream.app.core.designsystem.component.OpenStreamBadge
 import com.openstream.app.core.designsystem.component.OpenStreamBadgeVariant
 import com.openstream.app.core.designsystem.component.OpenStreamButton
 import com.openstream.app.core.designsystem.component.OpenStreamButtonVariant
+import com.openstream.app.core.designsystem.component.OpenStreamEmptyState
 import com.openstream.app.core.designsystem.component.OpenStreamErrorState
 import com.openstream.app.core.designsystem.component.OpenStreamLoadingIndicator
 import com.openstream.app.core.designsystem.component.OpenStreamMovieCard
@@ -96,7 +98,13 @@ fun HomeScreen(
                 )
             }
             is UiState.Empty -> {
-                OpenStreamLoadingIndicator(message = stringResource(R.string.discover_empty_title))
+                OpenStreamEmptyState(
+                    icon = Icons.Default.Movie,
+                    title = stringResource(R.string.home_empty_title),
+                    description = stringResource(R.string.home_empty_desc),
+                    actionText = stringResource(R.string.common_retry),
+                    onActionClick = viewModel::loadHomeFeed
+                )
             }
         }
     }
@@ -111,7 +119,7 @@ private fun HomeContent(
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(bottom = 88.dp)
+        contentPadding = PaddingValues(bottom = 24.dp)
     ) {
         // 1. Featured Movie Hero Section
         item {
@@ -157,8 +165,8 @@ private fun HomeContent(
             item {
                 Column(modifier = Modifier.padding(top = OpenStreamTheme.spacing.sectionSpacing)) {
                     OpenStreamSectionHeader(
-                        title = "Trending Now",
-                        eyebrow = "DAILY TOP PICKS",
+                        title = stringResource(R.string.home_section_trending),
+                        eyebrow = stringResource(R.string.home_eyebrow_trending),
                         modifier = Modifier.padding(horizontal = OpenStreamTheme.spacing.medium)
                     )
                     LazyRow(
@@ -202,8 +210,8 @@ private fun HomeContent(
             item {
                 Column(modifier = Modifier.padding(top = OpenStreamTheme.spacing.sectionSpacing)) {
                     OpenStreamSectionHeader(
-                        title = "Popular Movies",
-                        eyebrow = "GLOBAL AUDIENCE FAVORITES",
+                        title = stringResource(R.string.home_section_popular_movies),
+                        eyebrow = stringResource(R.string.home_eyebrow_popular_movies),
                         modifier = Modifier.padding(horizontal = OpenStreamTheme.spacing.medium)
                     )
                     LazyRow(
@@ -228,8 +236,8 @@ private fun HomeContent(
             item {
                 Column(modifier = Modifier.padding(top = OpenStreamTheme.spacing.sectionSpacing)) {
                     OpenStreamSectionHeader(
-                        title = "Now Playing in Cinemas",
-                        eyebrow = "IN THEATERS",
+                        title = stringResource(R.string.home_section_now_playing),
+                        eyebrow = stringResource(R.string.home_eyebrow_now_playing),
                         modifier = Modifier.padding(horizontal = OpenStreamTheme.spacing.medium)
                     )
                     LazyRow(
@@ -254,8 +262,8 @@ private fun HomeContent(
             item {
                 Column(modifier = Modifier.padding(top = OpenStreamTheme.spacing.sectionSpacing)) {
                     OpenStreamSectionHeader(
-                        title = "Recently Released",
-                        eyebrow = "2020 – 2026 RELEASES",
+                        title = stringResource(R.string.home_section_recently_released),
+                        eyebrow = stringResource(R.string.home_eyebrow_recently_released),
                         modifier = Modifier.padding(horizontal = OpenStreamTheme.spacing.medium)
                     )
                     LazyRow(
@@ -280,8 +288,8 @@ private fun HomeContent(
             item {
                 Column(modifier = Modifier.padding(top = OpenStreamTheme.spacing.sectionSpacing)) {
                     OpenStreamSectionHeader(
-                        title = "Upcoming Movies",
-                        eyebrow = "COMING SOON TO CINEMAS",
+                        title = stringResource(R.string.home_section_upcoming),
+                        eyebrow = stringResource(R.string.home_eyebrow_upcoming),
                         modifier = Modifier.padding(horizontal = OpenStreamTheme.spacing.medium)
                     )
                     LazyRow(
@@ -306,8 +314,8 @@ private fun HomeContent(
             item {
                 Column(modifier = Modifier.padding(top = OpenStreamTheme.spacing.sectionSpacing)) {
                     OpenStreamSectionHeader(
-                        title = "Top Rated",
-                        eyebrow = "CRITICAL ACCLAIM",
+                        title = stringResource(R.string.home_section_top_rated),
+                        eyebrow = stringResource(R.string.home_eyebrow_top_rated),
                         modifier = Modifier.padding(horizontal = OpenStreamTheme.spacing.medium)
                     )
                     LazyRow(
@@ -332,8 +340,8 @@ private fun HomeContent(
             item {
                 Column(modifier = Modifier.padding(top = OpenStreamTheme.spacing.sectionSpacing)) {
                     OpenStreamSectionHeader(
-                        title = "Popular TV Series",
-                        eyebrow = "EPISODIC ENTERTAINMENT",
+                        title = stringResource(R.string.home_section_popular_tv),
+                        eyebrow = stringResource(R.string.home_eyebrow_popular_tv),
                         modifier = Modifier.padding(horizontal = OpenStreamTheme.spacing.medium)
                     )
                     LazyRow(
@@ -358,8 +366,8 @@ private fun HomeContent(
             item {
                 Column(modifier = Modifier.padding(top = OpenStreamTheme.spacing.sectionSpacing)) {
                     OpenStreamSectionHeader(
-                        title = "Classic Cinema",
-                        eyebrow = "PUBLIC DOMAIN MASTERPIECES (DIRECT STREAM)",
+                        title = stringResource(R.string.home_section_classic_cinema),
+                        eyebrow = stringResource(R.string.home_eyebrow_classic_cinema),
                         modifier = Modifier.padding(horizontal = OpenStreamTheme.spacing.medium)
                     )
                     LazyRow(
@@ -410,7 +418,7 @@ private fun HomeContent(
                     Column(modifier = Modifier.padding(top = OpenStreamTheme.spacing.sectionSpacing)) {
                         OpenStreamSectionHeader(
                             title = stringResource(R.string.home_section_recommended_for_you),
-                            eyebrow = "PERSONALIZED PICKS",
+                            eyebrow = stringResource(R.string.home_eyebrow_recommended),
                             modifier = Modifier.padding(horizontal = OpenStreamTheme.spacing.medium)
                         )
                         LazyRow(
@@ -441,12 +449,14 @@ private fun HomeHeroBanner(
     onExploreClick: () -> Unit
 ) {
     val context = LocalContext.current
+    val configuration = LocalConfiguration.current
+    val heroHeight = (configuration.screenHeightDp * 0.55f).dp.coerceIn(320.dp, 460.dp)
     val heroImageUrl = movie.heroImageUrl.ifBlank { movie.backdropUrl.ifBlank { movie.posterUrl } }
 
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(440.dp)
+            .height(heroHeight)
             .background(OpenStreamTheme.colors.surfaceElevated)
     ) {
         // High quality image or placeholder
@@ -541,7 +551,7 @@ private fun HomeHeroBanner(
                     variant = OpenStreamBadgeVariant.Subtle
                 )
                 OpenStreamBadge(
-                    text = "${movie.durationMinutes} MIN",
+                    text = stringResource(R.string.common_duration, movie.durationMinutes),
                     variant = OpenStreamBadgeVariant.Subtle
                 )
             }

@@ -75,10 +75,23 @@ class PlayerViewModel(
 
             if (movie != null) {
                 currentMovie = movie
-                _uiState.value = UiState.Success(movie)
 
                 // Resolve stream URL (supports local offline playback seamlessly)
-                val streamUrl = catalogRepository.resolveStreamUrl(movie)
+                val streamUrl = try {
+                    catalogRepository.resolveStreamUrl(movie)
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (t: Throwable) {
+                    _uiState.value = UiState.Error(t.message ?: "Failed to resolve video stream.", t)
+                    return@launch
+                }
+
+                if (streamUrl.isBlank()) {
+                    _uiState.value = UiState.Error("Stream unavailable for this title. Please try again.")
+                    return@launch
+                }
+
+                _uiState.value = UiState.Success(movie)
 
                 // Setup available qualities if stream variants exist
                 playerManager.setupAvailableQualities(movie.streams, streamUrl)

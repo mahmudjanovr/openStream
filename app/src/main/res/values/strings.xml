@@ -33,6 +33,25 @@
     <string name="home_section_classics">Trending Masterpieces</string>
     <string name="home_continue_eyebrow">RESUME VIEWING</string>
     <string name="home_progress_label">%1$d%% completed</string>
+    <string name="home_section_trending">Trending Now</string>
+    <string name="home_eyebrow_trending">DAILY TOP PICKS</string>
+    <string name="home_section_popular_movies">Popular Movies</string>
+    <string name="home_eyebrow_popular_movies">GLOBAL AUDIENCE FAVORITES</string>
+    <string name="home_section_now_playing">Now Playing in Cinemas</string>
+    <string name="home_eyebrow_now_playing">IN THEATERS</string>
+    <string name="home_section_recently_released">Recently Released</string>
+    <string name="home_eyebrow_recently_released">2020 – 2026 RELEASES</string>
+    <string name="home_section_upcoming">Upcoming Movies</string>
+    <string name="home_eyebrow_upcoming">COMING SOON TO CINEMAS</string>
+    <string name="home_section_top_rated">Top Rated</string>
+    <string name="home_eyebrow_top_rated">CRITICAL ACCLAIM</string>
+    <string name="home_section_popular_tv">Popular TV Series</string>
+    <string name="home_eyebrow_popular_tv">EPISODIC ENTERTAINMENT</string>
+    <string name="home_section_classic_cinema">Classic Cinema</string>
+    <string name="home_eyebrow_classic_cinema">PUBLIC DOMAIN MASTERPIECES (DIRECT STREAM)</string>
+    <string name="home_eyebrow_recommended">PERSONALIZED PICKS</string>
+    <string name="home_empty_title">Nothing to watch yet</string>
+    <string name="home_empty_desc">The catalog feed is currently empty. Try refreshing to load movies and series.</string>
 
     <!-- Discover -->
     <string name="discover_title">Archival Catalog</string>
@@ -43,6 +62,31 @@
     <string name="genre_scifi">Sci-Fi &amp; Horror</string>
     <string name="genre_comedy">Comedy</string>
     <string name="genre_drama">Drama</string>
+    <string name="genre_action">Action</string>
+    <string name="genre_animation">Animation</string>
+    <string name="genre_thriller">Thriller</string>
+    <string name="discover_curated_movement">CURATED MOVEMENT</string>
+    <string name="discover_filter_era">Era</string>
+    <string name="discover_filter_runtime">Runtime</string>
+    <string name="discover_filter_sort">Sort</string>
+    <string name="discover_reset_filters">Reset Filters</string>
+    <string name="discover_era_all">All Eras</string>
+    <string name="discover_era_silent">Silent (&lt;=1929)</string>
+    <string name="discover_era_thirties">1930s</string>
+    <string name="discover_era_forties">1940s</string>
+    <string name="discover_era_fifties">1950s</string>
+    <string name="discover_era_sixties_plus">1960s+</string>
+    <string name="discover_runtime_all">Any Length</string>
+    <string name="discover_runtime_short">Under 60 min</string>
+    <string name="discover_runtime_medium">60 – 90 min</string>
+    <string name="discover_runtime_long">91 – 120 min</string>
+    <string name="discover_runtime_epic">Over 120 min</string>
+    <string name="discover_sort_year_desc">Newest First</string>
+    <string name="discover_sort_year_asc">Oldest First</string>
+    <string name="discover_sort_title_asc">Title A–Z</string>
+    <string name="discover_sort_title_desc">Title Z–A</string>
+    <string name="discover_sort_runtime_asc">Shortest First</string>
+    <string name="discover_sort_runtime_desc">Longest First</string>
     <string name="discover_empty_title">No masterworks found</string>
     <string name="discover_empty_desc">Selected movement or category currently has no matching catalog titles.</string>
     <string name="discover_spotlight_title">Expressionism &amp; Shadows</string>
@@ -56,6 +100,14 @@
     <string name="search_empty_prompt">Search through historic cinema by film title, visionary director, cast members, or release decade.</string>
     <string name="search_no_results_title">No Masterworks Found</string>
     <string name="search_no_results_desc">Try searching with alternative keywords, director surnames, or release years.</string>
+    <string name="search_filter_all">All</string>
+    <string name="search_filter_movies">Movies</string>
+    <string name="search_filter_tv">TV Series</string>
+    <string name="search_era_all">All Eras</string>
+    <string name="search_era_recent">2024 – 2026</string>
+    <string name="search_era_2020s">2020 – 2023</string>
+    <string name="search_era_classic">Classic (&lt;1980)</string>
+    <string name="search_suggestions_title">Suggestions</string>
 
     <!-- Library -->
     <string name="library_title">Curated Library</string>
@@ -86,6 +138,31 @@
     <string name="detail_country">Origin: %1$s</string>
     <string name="detail_share">Share</string>
     <string name="detail_badge_year">%1$d</string>
+    <string name="detail_action_resume">Resume Watching</string>
+    <string name="detail_action_go_back">Go Back</string>
+    <string name="detail_action_official_trailer">Official Trailer</string>
+    <string name="detail_badge_tv_series">TV SERIES</string>
+    <string name="detail_section_where_to_stream">Where to Stream</string>
+    <string name="detail_section_episodes_guide">Episodes Guide</string>
+    <string name="detail_season_title">Season %1$d</string>
+    <string name="detail_episode_item">E%1$d: %2$s</string>
+    <string name="detail_season_no_episodes">No episodes are listed for this season yet.</string>
+    <string name="detail_series_episodes_unavailable">Episode guide is currently unavailable for this series.</string>
+    <string name="detail_section_metadata_source">Metadata &amp; Source</string>
+    <string name="detail_metadata_verified_source">Verified metadata from %1$s entertainment database</string>
+    <string name="detail_not_found_title">Title Not Found</string>
+    <string name="detail_not_found_desc">We could not find details for this movie or series. It may be unavailable right now.</string>
+    <string name="detail_section_cast_crew">Cast &amp; Crew</string>
+    <string name="detail_crew_director_label">Director</string>
+    <string name="detail_section_details">Details</string>
+    <string name="detail_meta_genres">Genres</string>
+    <string name="detail_meta_release">Release</string>
+    <string name="detail_meta_runtime">Runtime</string>
+    <string name="detail_meta_rating">Rating</string>
+    <string name="detail_meta_country">Country</string>
+    <string name="detail_meta_production">Production</string>
+    <string name="detail_meta_source">Source</string>
+    <string name="detail_related_empty">No similar titles are available right now.</string>
 
     <!-- Player -->
     <string name="player_buffering">Buffering archival stream…</string>

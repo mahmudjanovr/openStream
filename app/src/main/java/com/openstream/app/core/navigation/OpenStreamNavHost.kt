@@ -101,12 +101,12 @@ fun OpenStreamApp(
         )
     }
 
-    var lastNavTime = androidx.compose.runtime.remember { 0L }
+    val lastNavTime = androidx.compose.runtime.remember { androidx.compose.runtime.mutableLongStateOf(0L) }
     val onDebouncedMovieClick: (com.openstream.app.domain.model.Movie) -> Unit = androidx.compose.runtime.remember(navController) {
         { movie ->
             val now = System.currentTimeMillis()
-            if (now - lastNavTime > 500) {
-                lastNavTime = now
+            if (OpenStreamDestinations.shouldAllowNavigation(lastNavTime.longValue, now, OpenStreamDestinations.MOVIE_NAV_DEBOUNCE_MS)) {
+                lastNavTime.longValue = now
                 navController.navigate(OpenStreamDestinations.movieDetailRoute(movie.id))
             }
         }
@@ -115,8 +115,8 @@ fun OpenStreamApp(
     val onDebouncedWatchClick: (com.openstream.app.domain.model.Movie) -> Unit = androidx.compose.runtime.remember(navController) {
         { movie ->
             val now = System.currentTimeMillis()
-            if (now - lastNavTime > 500) {
-                lastNavTime = now
+            if (OpenStreamDestinations.shouldAllowNavigation(lastNavTime.longValue, now, OpenStreamDestinations.MOVIE_NAV_DEBOUNCE_MS)) {
+                lastNavTime.longValue = now
                 navController.navigate(OpenStreamDestinations.playerRoute(movie.id))
             }
         }
@@ -133,8 +133,8 @@ fun OpenStreamApp(
                     onItemSelected = { item ->
                         if (currentRoute != item.route) {
                             val now = System.currentTimeMillis()
-                            if (now - lastNavTime > 300) {
-                                lastNavTime = now
+                            if (OpenStreamDestinations.shouldAllowNavigation(lastNavTime.longValue, now, OpenStreamDestinations.TAB_NAV_DEBOUNCE_MS)) {
+                                lastNavTime.longValue = now
                                 navController.navigate(item.route) {
                                     popUpTo(navController.graph.findStartDestination().id) {
                                         saveState = true
@@ -280,13 +280,16 @@ fun OpenStreamApp(
                         navArgument("movieId") { type = NavType.StringType }
                     )
                 ) { backStackEntry ->
-                    val movieId = backStackEntry.arguments?.getString("movieId") ?: ""
+                    val movieId = OpenStreamDestinations.decodeMovieId(
+                        backStackEntry.arguments?.getString("movieId")
+                    )
                     val detailViewModel: MovieDetailViewModel = viewModel(
                         factory = MovieDetailViewModel.provideFactory(
                             movieId = movieId,
                             catalogRepository = appContainer.movieCatalogRepository,
                             libraryRepository = appContainer.libraryRepository,
-                            downloadManager = appContainer.downloadManager
+                            downloadManager = appContainer.downloadManager,
+                            userPreferencesRepository = appContainer.userPreferencesRepository
                         )
                     )
                     MovieDetailScreen(
@@ -304,7 +307,9 @@ fun OpenStreamApp(
                         navArgument("movieId") { type = NavType.StringType }
                     )
                 ) { backStackEntry ->
-                    val movieId = backStackEntry.arguments?.getString("movieId") ?: ""
+                    val movieId = OpenStreamDestinations.decodeMovieId(
+                        backStackEntry.arguments?.getString("movieId")
+                    )
                     val playerAppContext = androidx.compose.ui.platform.LocalContext.current.applicationContext
                     val playerViewModel: PlayerViewModel = viewModel(
                         factory = PlayerViewModel.provideFactory(

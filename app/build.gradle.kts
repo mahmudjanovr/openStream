@@ -17,11 +17,22 @@ android {
         versionCode = 2
         versionName = "1.1.0"
 
+        val localPropsFile = rootProject.file("local.properties")
+        val localProps = Properties()
+        if (localPropsFile.exists()) {
+            localPropsFile.inputStream().use { localProps.load(it) }
+        }
+        val tmdbApiKey = (System.getenv("TMDB_API_KEY")
+            ?: project.findProperty("TMDB_API_KEY") as? String
+            ?: localProps.getProperty("tmdb.api.key")
+            ?: "").trim().replace("\"", "\\\"")
+
         buildConfigField(
             "String",
             "UPDATE_MANIFEST_URL",
             "\"https://raw.githubusercontent.com/mahmudjanovr/openStream/master/update-server/update.json\""
         )
+        buildConfigField("String", "TMDB_API_KEY", "\"$tmdbApiKey\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {

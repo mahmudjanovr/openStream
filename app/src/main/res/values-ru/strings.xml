@@ -33,6 +33,25 @@
     <string name="home_section_classics">Популярные шедевры</string>
     <string name="home_continue_eyebrow">ПРОДОЛЖИТЬ ПРОСМОТР</string>
     <string name="home_progress_label">%1$d%% просмотрено</string>
+    <string name="home_section_trending">В тренде сейчас</string>
+    <string name="home_eyebrow_trending">ВЫБОР ДНЯ</string>
+    <string name="home_section_popular_movies">Популярные фильмы</string>
+    <string name="home_eyebrow_popular_movies">ФАВОРИТЫ ЗРИТЕЛЕЙ</string>
+    <string name="home_section_now_playing">Сейчас в кино</string>
+    <string name="home_eyebrow_now_playing">В КИНОТЕАТРАХ</string>
+    <string name="home_section_recently_released">Недавние премьеры</string>
+    <string name="home_eyebrow_recently_released">РЕЛИЗЫ 2020 – 2026</string>
+    <string name="home_section_upcoming">Скоро в прокате</string>
+    <string name="home_eyebrow_upcoming">СКОРО НА ЭКРАНАХ</string>
+    <string name="home_section_top_rated">Высокий рейтинг</string>
+    <string name="home_eyebrow_top_rated">ПРИЗНАНИЕ КРИТИКОВ</string>
+    <string name="home_section_popular_tv">Популярные сериалы</string>
+    <string name="home_eyebrow_popular_tv">ЛУЧШИЕ СЕРИАЛЫ</string>
+    <string name="home_section_classic_cinema">Классика кино</string>
+    <string name="home_eyebrow_classic_cinema">ШЕДЕВРЫ ОБЩЕСТВЕННОГО ДОСТОЯНИЯ (ПРЯМОЙ ПОТОК)</string>
+    <string name="home_eyebrow_recommended">ПЕРСОНАЛЬНАЯ ПОДБОРКА</string>
+    <string name="home_empty_title">Пока нечего смотреть</string>
+    <string name="home_empty_desc">Лента каталога сейчас пуста. Попробуйте обновить, чтобы загрузить фильмы и сериалы.</string>
 
     <!-- Discover -->
     <string name="discover_title">Архивный каталог</string>
@@ -43,6 +62,31 @@
     <string name="genre_scifi">Фантастика и ужасы</string>
     <string name="genre_comedy">Комедия</string>
     <string name="genre_drama">Драма</string>
+    <string name="genre_action">Боевик</string>
+    <string name="genre_animation">Анимация</string>
+    <string name="genre_thriller">Триллер</string>
+    <string name="discover_curated_movement">ИЗБРАННОЕ НАПРАВЛЕНИЕ</string>
+    <string name="discover_filter_era">Эпоха</string>
+    <string name="discover_filter_runtime">Длительность</string>
+    <string name="discover_filter_sort">Сортировка</string>
+    <string name="discover_reset_filters">Сбросить фильтры</string>
+    <string name="discover_era_all">Все эпохи</string>
+    <string name="discover_era_silent">Немое (&lt;=1929)</string>
+    <string name="discover_era_thirties">1930-е</string>
+    <string name="discover_era_forties">1940-е</string>
+    <string name="discover_era_fifties">1950-е</string>
+    <string name="discover_era_sixties_plus">1960-е и позже</string>
+    <string name="discover_runtime_all">Любая</string>
+    <string name="discover_runtime_short">До 60 мин</string>
+    <string name="discover_runtime_medium">60 – 90 мин</string>
+    <string name="discover_runtime_long">91 – 120 мин</string>
+    <string name="discover_runtime_epic">Более 120 мин</string>
+    <string name="discover_sort_year_desc">Сначала новые</string>
+    <string name="discover_sort_year_asc">Сначала старые</string>
+    <string name="discover_sort_title_asc">Название А–Я</string>
+    <string name="discover_sort_title_desc">Название Я–А</string>
+    <string name="discover_sort_runtime_asc">Сначала короткие</string>
+    <string name="discover_sort_runtime_desc">Сначала длинные</string>
     <string name="discover_empty_title">Шедевры не найдены</string>
     <string name="discover_empty_desc">В выбранной категории пока нет доступных архивных картин.</string>
     <string name="discover_spotlight_title">Экспрессионизм и тени</string>
@@ -56,6 +100,14 @@
     <string name="search_empty_prompt">Ищите шедевры кинематографа по названию картины, режиссёру, актёрам или десятилетию.</string>
     <string name="search_no_results_title">Ничего не найдено</string>
     <string name="search_no_results_desc">Попробуйте изменить запрос или поискать по фамилии режиссёра.</string>
+    <string name="search_filter_all">Все</string>
+    <string name="search_filter_movies">Фильмы</string>
+    <string name="search_filter_tv">Сериалы</string>
+    <string name="search_era_all">Все эпохи</string>
+    <string name="search_era_recent">2024 – 2026</string>
+    <string name="search_era_2020s">2020 – 2023</string>
+    <string name="search_era_classic">Классика (&lt;1980)</string>
+    <string name="search_suggestions_title">Подсказки</string>
 
     <!-- Library -->
     <string name="library_title">Моя коллекция</string>
@@ -86,6 +138,31 @@
     <string name="detail_country">Страна: %1$s</string>
     <string name="detail_share">Поделиться</string>
     <string name="detail_badge_year">%1$d</string>
+    <string name="detail_action_resume">Продолжить</string>
+    <string name="detail_action_go_back">Назад</string>
+    <string name="detail_action_official_trailer">Официальный трейлер</string>
+    <string name="detail_badge_tv_series">СЕРИАЛ</string>
+    <string name="detail_section_where_to_stream">Где смотреть</string>
+    <string name="detail_section_episodes_guide">Гид по эпизодам</string>
+    <string name="detail_season_title">Сезон %1$d</string>
+    <string name="detail_episode_item">С%1$d: %2$s</string>
+    <string name="detail_season_no_episodes">Для этого сезона эпизоды пока не добавлены.</string>
+    <string name="detail_series_episodes_unavailable">Гид по эпизодам для этого сериала пока недоступен.</string>
+    <string name="detail_section_metadata_source">Метаданные и источник</string>
+    <string name="detail_metadata_verified_source">Проверенные метаданные из базы %1$s</string>
+    <string name="detail_not_found_title">Контент не найден</string>
+    <string name="detail_not_found_desc">Не удалось найти подробности об этом фильме или сериале. Возможно, он временно недоступен.</string>
+    <string name="detail_section_cast_crew">Актёры и создатели</string>
+    <string name="detail_crew_director_label">Режиссёр</string>
+    <string name="detail_section_details">О фильме</string>
+    <string name="detail_meta_genres">Жанры</string>
+    <string name="detail_meta_release">Премьера</string>
+    <string name="detail_meta_runtime">Длительность</string>
+    <string name="detail_meta_rating">Рейтинг</string>
+    <string name="detail_meta_country">Страна</string>
+    <string name="detail_meta_production">Производство</string>
+    <string name="detail_meta_source">Источник</string>
+    <string name="detail_related_empty">Похожих фильмов пока нет.</string>
 
     <!-- Player -->
     <string name="player_buffering">Буферизация архивного потока…</string>

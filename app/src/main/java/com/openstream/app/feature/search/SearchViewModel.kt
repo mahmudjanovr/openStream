@@ -7,6 +7,7 @@ import com.openstream.app.core.common.UiState
 import com.openstream.app.domain.model.Genre
 import com.openstream.app.domain.model.Movie
 import com.openstream.app.domain.repository.MovieCatalogRepository
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -76,6 +77,15 @@ class SearchViewModel(
 
     fun onQueryChanged(newQuery: String) {
         _query.value = newQuery
+        if (newQuery.trim().length < 2) {
+            _searchSuggestions.value = emptyList()
+        }
+    }
+
+    fun onSuggestionSelected(suggestion: String) {
+        _query.value = suggestion
+        _searchSuggestions.value = emptyList()
+        submitSearch(suggestion)
     }
 
     fun setMediaTypeFilter(type: String?) {
@@ -89,6 +99,7 @@ class SearchViewModel(
     }
 
     fun clearQuery() {
+        searchJob?.cancel()
         _query.value = ""
         _searchSuggestions.value = emptyList()
         _searchState.value = UiState.Empty()
@@ -96,6 +107,7 @@ class SearchViewModel(
 
     fun onRecentSearchSelected(search: String) {
         _query.value = search
+        _searchSuggestions.value = emptyList()
         submitSearch(search)
     }
 
@@ -152,6 +164,8 @@ class SearchViewModel(
                         _searchState.value = UiState.Success(filtered)
                     }
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (t: Throwable) {
                 _searchState.value = UiState.Error(t.message ?: "Search failed", t)
             }

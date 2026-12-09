@@ -8,17 +8,21 @@ import com.openstream.app.data.local.UserPreferencesRepository
 import com.openstream.app.domain.model.Genre
 import com.openstream.app.domain.model.Movie
 import com.openstream.app.domain.model.MovieCategory
+import com.openstream.app.domain.model.UserProfile
 import com.openstream.app.domain.recommendation.MovieRecommendationEngine
 import com.openstream.app.domain.recommendation.RecommendationRails
 import com.openstream.app.domain.repository.LibraryRepository
 import com.openstream.app.domain.repository.MovieCatalogRepository
 import com.openstream.app.domain.repository.PlaybackHistoryRepository
 import com.openstream.app.domain.repository.UserProfileRepository
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 data class HomeFeedData(
@@ -35,6 +39,28 @@ data class HomeFeedData(
     val collections: List<MovieCategory> = emptyList(),
     val trendingClassics: List<Movie> = emptyList(),
     val recommendations: RecommendationRails? = null
+) {
+    fun isEmpty(): Boolean {
+        return heroMovie == null &&
+            trendingMovies.isEmpty() &&
+            popularMovies.isEmpty() &&
+            nowPlayingMovies.isEmpty() &&
+            recentlyReleased.isEmpty() &&
+            upcomingMovies.isEmpty() &&
+            topRatedMovies.isEmpty() &&
+            popularTvSeries.isEmpty() &&
+            classicCinema.isEmpty() &&
+            continueWatching.isEmpty() &&
+            collections.isEmpty()
+    }
+}
+
+private data class UserFeedSignals(
+    val activeProfile: UserProfile,
+    val watchlistIds: Set<String>,
+    val favoriteIds: Set<String>,
+    val playbackHistory: List<Movie>,
+    val playbackPositions: Map<String, Long>
 )
 
 class HomeViewModel(
@@ -51,6 +77,7 @@ class HomeViewModel(
     private val _isHeroInWatchlist = MutableStateFlow(false)
     val isHeroInWatchlist: StateFlow<Boolean> = _isHeroInWatchlist.asStateFlow()
 
+    private var feedJob: Job? = null
     private var heroWatchlistJob: Job? = null
     private var lastObservedHeroId: String? = null
     private var isTogglingHero = false
@@ -71,7 +98,8 @@ class HomeViewModel(
     }
 
     fun loadHomeFeed() {
-        viewModelScope.launch {
+        feedJob?.cancel()
+        feedJob = viewModelScope.launch {
             _uiState.value = UiState.Loading
             try {
                 val heroFlow = catalogRepository.getHeroMovie()
@@ -83,9 +111,39 @@ class HomeViewModel(
                 val topRatedFlow = catalogRepository.getTopRatedMovies()
                 val tvSeriesFlow = catalogRepository.getPopularTvSeries()
                 val classicsFlow = catalogRepository.getClassicCinema()
-                val continueFlow = catalogRepository.getContinueWatching()
                 val collectionsFlow = catalogRepository.getFeaturedCollections()
                 val allMoviesFlow = catalogRepository.getMoviesByGenre(Genre.ALL)
+
+                val activeProfileFlow = userProfileRepository?.activeProfile
+                    ?: flowOf(UserProfile.createDefault())
+                val watchlistIdsFlow = combine(
+                    userPreferencesRepository?.watchlistMovieIds ?: flowOf(emptySet()),
+                    libraryRepository.getWatchlist().map { list -> list.mapTo(mutableSetOf()) { it.id } }
+                ) { prefIds, libraryIds -> prefIds + libraryIds }
+                val favoriteIdsFlow = combine(
+                    userPreferencesRepository?.favoriteMovieIds ?: flowOf(emptySet()),
+                    libraryRepository.getFavorites().map { list -> list.mapTo(mutableSetOf()) { it.id } }
+                ) { prefIds, libraryIds -> prefIds + libraryIds }
+                val playbackHistoryFlow = playbackHistoryRepository?.getPlaybackHistory()
+                    ?: flowOf(emptyList())
+                val playbackPositionsFlow = userPreferencesRepository?.playbackPositions
+                    ?: flowOf(emptyMap())
+
+                val userSignalsFlow = combine(
+                    activeProfileFlow,
+                    watchlistIdsFlow,
+                    favoriteIdsFlow,
+                    playbackHistoryFlow,
+                    playbackPositionsFlow
+                ) { profile, watchlistIds, favoriteIds, history, positions ->
+                    UserFeedSignals(
+                        activeProfile = profile,
+                        watchlistIds = watchlistIds,
+                        favoriteIds = favoriteIds,
+                        playbackHistory = history,
+                        playbackPositions = positions
+                    )
+                }
 
                 val groupA = combine(heroFlow, trendingFlow, popularFlow) { hero, trending, popular ->
                     Triple(hero, trending, popular)
@@ -96,26 +154,31 @@ class HomeViewModel(
                 val groupC = combine(topRatedFlow, tvSeriesFlow, classicsFlow) { topRated, tvSeries, classics ->
                     Triple(topRated, tvSeries, classics)
                 }
-                val groupD = combine(continueFlow, collectionsFlow, allMoviesFlow) { continueList, collections, allMovies ->
-                    Triple(continueList, collections, allMovies)
+                val groupD = combine(collectionsFlow, allMoviesFlow, userSignalsFlow) { collections, allMovies, signals ->
+                    Triple(collections, allMovies, signals)
                 }
 
                 combine(groupA, groupB, groupC, groupD) { (hero, trending, popular),
                                                           (nowPlaying, recentReleased, upcoming),
                                                           (topRated, tvSeries, classics),
-                                                          (continueList, collections, allMovies) ->
+                                                          (collections, allMovies, signals) ->
 
-                    val activeProfile = userProfileRepository?.getActiveProfileSync()
-                        ?: com.openstream.app.domain.model.UserProfile.createDefault()
-                    val watchlist = userPreferencesRepository?.watchlistMovieIds?.let { emptySet<String>() } ?: emptySet()
-                    val history = playbackHistoryRepository?.let { emptyList<Movie>() } ?: continueList
+                    val resolvedHistory = resolvePlaybackHistory(
+                        allMovies = allMovies,
+                        historyEntries = signals.playbackHistory,
+                        playbackPositions = signals.playbackPositions
+                    )
+                    val continueWatching = deriveContinueWatching(
+                        resolvedHistory = resolvedHistory,
+                        playbackPositions = signals.playbackPositions
+                    )
 
                     val rails = MovieRecommendationEngine.generateRecommendations(
                         allMovies = allMovies,
-                        activeProfile = activeProfile,
-                        watchlistIds = watchlist,
-                        favoriteIds = emptySet(),
-                        playbackHistory = history
+                        activeProfile = signals.activeProfile,
+                        watchlistIds = signals.watchlistIds,
+                        favoriteIds = signals.favoriteIds,
+                        playbackHistory = resolvedHistory
                     )
 
                     HomeFeedData(
@@ -128,15 +191,21 @@ class HomeViewModel(
                         topRatedMovies = topRated,
                         popularTvSeries = tvSeries,
                         classicCinema = classics,
-                        continueWatching = continueList,
+                        continueWatching = continueWatching,
                         collections = collections,
                         trendingClassics = classics.take(6),
                         recommendations = rails
                     )
                 }.collect { feedData ->
-                    _uiState.value = UiState.Success(feedData)
-                    feedData.heroMovie?.id?.let { observeHeroWatchlist(it) }
+                    if (feedData.isEmpty()) {
+                        _uiState.value = UiState.Empty()
+                    } else {
+                        _uiState.value = UiState.Success(feedData)
+                        feedData.heroMovie?.id?.let { observeHeroWatchlist(it) }
+                    }
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (t: Throwable) {
                 _uiState.value = UiState.Error(t.message ?: "Failed to load home feed", t)
             }
@@ -155,7 +224,70 @@ class HomeViewModel(
         }
     }
 
+    private fun resolvePlaybackHistory(
+        allMovies: List<Movie>,
+        historyEntries: List<Movie>,
+        playbackPositions: Map<String, Long>
+    ): List<Movie> {
+        val resolved = linkedMapOf<String, Movie>()
+        val catalogById = allMovies.associateBy { it.id }
+
+        historyEntries.forEach { entry ->
+            val progress = computeProgress(entry, playbackPositions[entry.id])
+            resolved.putIfAbsent(entry.id, entry.copy(playbackProgressPercentage = progress))
+        }
+
+        playbackPositions.forEach { (movieId, positionMs) ->
+            if (positionMs > 0L && movieId !in resolved) {
+                val catalogMovie = catalogById[movieId]
+                if (catalogMovie != null) {
+                    val progress = computeProgressFromPosition(catalogMovie.durationMinutes, positionMs)
+                    if (progress != null) {
+                        resolved[movieId] = catalogMovie.copy(playbackProgressPercentage = progress)
+                    }
+                }
+            }
+        }
+
+        return resolved.values.toList()
+    }
+
+    private fun deriveContinueWatching(
+        resolvedHistory: List<Movie>,
+        playbackPositions: Map<String, Long>
+    ): List<Movie> {
+        return resolvedHistory.mapNotNull { movie ->
+            val progress = computeProgress(movie, playbackPositions[movie.id])
+            if (progress != null && progress > MIN_PROGRESS_THRESHOLD && progress < COMPLETED_PROGRESS_THRESHOLD) {
+                movie.copy(playbackProgressPercentage = progress)
+            } else {
+                null
+            }
+        }
+    }
+
+    private fun computeProgress(movie: Movie, positionMs: Long?): Float? {
+        if (positionMs != null) {
+            return computeProgressFromPosition(movie.durationMinutes, positionMs)
+        }
+        val existing = movie.playbackProgressPercentage ?: return null
+        return if (existing.isFinite() && existing > MIN_PROGRESS_THRESHOLD) {
+            existing.coerceIn(0f, 1f)
+        } else {
+            null
+        }
+    }
+
+    private fun computeProgressFromPosition(durationMinutes: Int, positionMs: Long): Float? {
+        if (durationMinutes <= 0 || positionMs <= 0L) return null
+        val totalMs = durationMinutes * 60_000L
+        return (positionMs.toFloat() / totalMs).coerceIn(0f, 1f)
+    }
+
     companion object {
+        private const val MIN_PROGRESS_THRESHOLD = 0f
+        internal const val COMPLETED_PROGRESS_THRESHOLD = 0.95f
+
         fun provideFactory(
             catalogRepository: MovieCatalogRepository,
             libraryRepository: LibraryRepository,

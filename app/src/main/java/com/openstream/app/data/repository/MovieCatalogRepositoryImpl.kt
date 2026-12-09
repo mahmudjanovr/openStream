@@ -443,7 +443,7 @@ class MovieCatalogRepositoryImpl(
             year = 2023,
             releaseDate = "2023-06-02",
             durationMinutes = 140,
-            genre = "Comedy",
+            genre = "Animation",
             synopsis = "Miles Morales catapults across the Multiverse, where he encounters a team of Spider-People charged with protecting its very existence.",
             posterUrl = "https://image.tmdb.org/t/p/w780/8Vt6mWEReuy4Of61Lnj5Xj704m8.jpg",
             backdropUrl = "https://image.tmdb.org/t/p/w1280/4HodYYKEIsGOdinkGi2Ucz6X9i0.jpg",
@@ -503,7 +503,7 @@ class MovieCatalogRepositoryImpl(
             year = 2024,
             releaseDate = "2024-05-24",
             durationMinutes = 148,
-            genre = "Sci-Fi & Horror",
+            genre = "Action",
             synopsis = "As the world falls, young Furiosa is snatched from the Green Place of Many Mothers into the hands of a Biker Horde led by the Warlord Dementus.",
             posterUrl = "https://image.tmdb.org/t/p/w780/iADOJ8Zymht2JPMoy3R7xUMZ51f.jpg",
             backdropUrl = "https://image.tmdb.org/t/p/w1280/wNAhuOZ3Zf84jCI5TeTVrwUm4tw.jpg",
@@ -530,7 +530,7 @@ class MovieCatalogRepositoryImpl(
             year = 2022,
             releaseDate = "2022-03-04",
             durationMinutes = 176,
-            genre = "Film Noir",
+            genre = "Film Noir & Thriller",
             synopsis = "When a sadistic serial killer begins murdering key political figures in Gotham, the Batman is forced to investigate the city's hidden corruption.",
             posterUrl = "https://image.tmdb.org/t/p/w780/74xTEgt7R36Fpooo50r9T25onhq.jpg",
             backdropUrl = "https://image.tmdb.org/t/p/w1280/b0PlSFdDwbyK0cf5RxwDpaOJQvQ.jpg",
@@ -559,9 +559,9 @@ class MovieCatalogRepositoryImpl(
             durationMinutes = 139,
             genre = "Sci-Fi & Horror",
             synopsis = "An 'expendable' employee on a human expedition sent to colonize the ice world Niflheim refuses to let his replacement clone take his place.",
-            posterUrl = "https://image.tmdb.org/t/p/w780/1pdfLvkbY9ohJlCjQH2CZjjYVvJ.jpg",
-            backdropUrl = "https://image.tmdb.org/t/p/w1280/xOMo8BRK7PfcJv9JCnx7s520b22.jpg",
-            heroImageUrl = "https://image.tmdb.org/t/p/w1280/xOMo8BRK7PfcJv9JCnx7s520b22.jpg",
+            posterUrl = "",
+            backdropUrl = "",
+            heroImageUrl = "",
             isPublicDomain = false,
             rating = "Upcoming",
             voteAverage = null,
@@ -584,11 +584,11 @@ class MovieCatalogRepositoryImpl(
             year = 2025,
             releaseDate = "2025-07-11",
             durationMinutes = 145,
-            genre = "Sci-Fi & Horror",
+            genre = "Action",
             synopsis = "Superman embarks on a journey to reconcile his Kryptonian heritage with his human upbringing as Clark Kent of Smallville, Kansas.",
-            posterUrl = "https://image.tmdb.org/t/p/w780/8Vt6mWEReuy4Of61Lnj5Xj704m8.jpg",
-            backdropUrl = "https://image.tmdb.org/t/p/w1280/4HodYYKEIsGOdinkGi2Ucz6X9i0.jpg",
-            heroImageUrl = "https://image.tmdb.org/t/p/w1280/4HodYYKEIsGOdinkGi2Ucz6X9i0.jpg",
+            posterUrl = "",
+            backdropUrl = "",
+            heroImageUrl = "",
             isPublicDomain = false,
             rating = "Upcoming",
             voteAverage = null,
@@ -646,11 +646,11 @@ class MovieCatalogRepositoryImpl(
             year = 2022,
             releaseDate = "2022-02-18",
             durationMinutes = 55,
-            genre = "Sci-Fi & Horror",
+            genre = "Sci-Fi & Thriller",
             synopsis = "Mark leads a team of office workers whose memories have been surgically divided between their work and personal lives.",
-            posterUrl = "https://image.tmdb.org/t/p/w780/8Gxv8gSFCU0XGDykEGv7zR1n2ua.jpg",
-            backdropUrl = "https://image.tmdb.org/t/p/w1280/fm6K9vYQ79FGzOKmNavxmZJHYBn.jpg",
-            heroImageUrl = "https://image.tmdb.org/t/p/w1280/fm6K9vYQ79FGzOKmNavxmZJHYBn.jpg",
+            posterUrl = "",
+            backdropUrl = "",
+            heroImageUrl = "",
             isPublicDomain = false,
             rating = "TV-MA",
             voteAverage = 8.7,
@@ -693,7 +693,7 @@ class MovieCatalogRepositoryImpl(
         return flow {
             emit(modernCinemaList.take(6))
             try {
-                val apiKey = NetworkClient.customTmdbApiKey ?: ""
+                val apiKey = NetworkClient.resolveTmdbApiKey()
                 if (apiKey.isNotBlank()) {
                     val response = withContext(ioDispatcher) {
                         tmdbApiService.getTrendingMovies(apiKey = apiKey, page = 1)
@@ -714,7 +714,7 @@ class MovieCatalogRepositoryImpl(
         return flow {
             emit(modernCinemaList.reversed().take(6))
             try {
-                val apiKey = NetworkClient.customTmdbApiKey ?: ""
+                val apiKey = NetworkClient.resolveTmdbApiKey()
                 if (apiKey.isNotBlank()) {
                     val response = withContext(ioDispatcher) {
                         tmdbApiService.getPopularMovies(apiKey = apiKey, page = 1)
@@ -734,7 +734,7 @@ class MovieCatalogRepositoryImpl(
         return flow {
             emit(modernCinemaList.filter { it.year in 2024..2025 }.take(6))
             try {
-                val apiKey = NetworkClient.customTmdbApiKey ?: ""
+                val apiKey = NetworkClient.resolveTmdbApiKey()
                 if (apiKey.isNotBlank()) {
                     val response = withContext(ioDispatcher) {
                         tmdbApiService.getNowPlayingMovies(apiKey = apiKey, page = 1)
@@ -758,7 +758,7 @@ class MovieCatalogRepositoryImpl(
         return flow {
             emit(modernCinemaList.filter { it.year >= 2025 })
             try {
-                val apiKey = NetworkClient.customTmdbApiKey ?: ""
+                val apiKey = NetworkClient.resolveTmdbApiKey()
                 if (apiKey.isNotBlank()) {
                     val response = withContext(ioDispatcher) {
                         tmdbApiService.getUpcomingMovies(apiKey = apiKey, page = 1)
@@ -779,7 +779,7 @@ class MovieCatalogRepositoryImpl(
             val highRated = fullCatalog.filter { (it.voteAverage ?: 0.0) >= 8.0 }
             emit(if (highRated.isNotEmpty()) highRated else modernCinemaList.take(6))
             try {
-                val apiKey = NetworkClient.customTmdbApiKey ?: ""
+                val apiKey = NetworkClient.resolveTmdbApiKey()
                 if (apiKey.isNotBlank()) {
                     val response = withContext(ioDispatcher) {
                         tmdbApiService.getTopRatedMovies(apiKey = apiKey, page = 1)
@@ -860,7 +860,7 @@ class MovieCatalogRepositoryImpl(
             when (genre) {
                 Genre.ALL -> fullCatalog
                 Genre.SILENT -> fullCatalog.filter { it.genre == "Silent Era" || it.year <= 1927 }
-                Genre.NOIR -> fullCatalog.filter { it.genre == "Film Noir" }
+                Genre.NOIR -> fullCatalog.filter { it.genre.contains("Noir", ignoreCase = true) }
                 Genre.SCIFI_HORROR -> fullCatalog.filter { it.genre.contains("Sci-Fi") || it.genre.contains("Horror") }
                 Genre.COMEDY -> fullCatalog.filter { it.genre == "Comedy" }
                 Genre.DRAMA -> fullCatalog.filter { it.genre == "Drama" }
@@ -884,11 +884,26 @@ class MovieCatalogRepositoryImpl(
         minRating: Double?
     ): Flow<List<Movie>> {
         val trimmed = query.trim()
-        if (trimmed.isEmpty() && year == null && genre == null) return flowOf(emptyList())
+        val normalizedLanguage = language?.trim()?.takeIf { it.isNotEmpty() }?.let(::normalizeLanguageCode)
+        if (trimmed.isEmpty() && year == null && genre == null && mediaType == null && normalizedLanguage == null && minRating == null) {
+            return flowOf(emptyList())
+        }
+
+        fun matchesFilters(movie: Movie): Boolean {
+            val matchesYear = year == null || movie.year == year
+            val matchesGenre = genre == null || movie.genre.contains(genre, ignoreCase = true)
+            val matchesType = mediaType == null || movie.mediaType.equals(mediaType, ignoreCase = true)
+            val matchesLanguage = normalizedLanguage == null ||
+                normalizeLanguageCode(movie.originalLanguage ?: "en") == normalizedLanguage
+            val matchesRating = minRating == null || (movie.voteAverage ?: 0.0) >= minRating
+            return matchesYear && matchesGenre && matchesType && matchesLanguage && matchesRating
+        }
 
         return flow {
+            val merged = linkedMapOf<String, Movie>()
+
             // Local search
-            val localMatches = fullCatalog.filter { movie ->
+            fullCatalog.forEach { movie ->
                 val matchesQuery = trimmed.isEmpty() ||
                     movie.title.contains(trimmed, ignoreCase = true) ||
                     movie.director.contains(trimmed, ignoreCase = true) ||
@@ -896,47 +911,71 @@ class MovieCatalogRepositoryImpl(
                     movie.genre.contains(trimmed, ignoreCase = true) ||
                     movie.year.toString().contains(trimmed)
 
-                val matchesYear = year == null || movie.year == year
-                val matchesGenre = genre == null || movie.genre.contains(genre, ignoreCase = true)
-                val matchesType = mediaType == null || movie.mediaType.equals(mediaType, ignoreCase = true)
-                val matchesRating = minRating == null || (movie.voteAverage ?: 0.0) >= minRating
-
-                matchesQuery && matchesYear && matchesGenre && matchesType && matchesRating
+                if (matchesQuery && matchesFilters(movie)) {
+                    merged.putIfAbsent(movie.id, movie)
+                }
             }
-            emit(localMatches)
+            emit(merged.values.toList())
 
-            // Real live TVmaze search if query is non-empty
-            if (trimmed.isNotEmpty()) {
+            // Real live TVmaze search if query is non-empty and mediaType allows TV
+            if (trimmed.isNotEmpty() && (mediaType == null || mediaType.equals("tv", ignoreCase = true))) {
                 try {
                     val tvResults = withContext(ioDispatcher) {
                         tvMazeApiService.searchShows(trimmed)
                     }
-                    val tvMovies = tvResults.map { TvMazeMovieMapper.mapShowToMovie(it.show) }
-                    val existingIds = localMatches.map { it.id }.toSet()
-                    val combined = (localMatches + tvMovies.filter { it.id !in existingIds })
-                    combined.forEach { movieCache[it.id] = it }
-                    emit(combined)
+                    val previousSize = merged.size
+                    tvResults
+                        .map { TvMazeMovieMapper.mapShowToMovie(it.show) }
+                        .filter(::matchesFilters)
+                        .forEach { movie ->
+                            movieCache[movie.id] = movie
+                            merged.putIfAbsent(movie.id, movie)
+                        }
+                    if (merged.size > previousSize) {
+                        emit(merged.values.toList())
+                    }
                 } catch (_: Exception) {
                 }
             }
 
-            // Real live Internet Archive query
-            if (trimmed.isNotEmpty()) {
+            // Real live Internet Archive query if query is non-empty and mediaType allows movies
+            if (trimmed.isNotEmpty() && (mediaType == null || mediaType.equals("movie", ignoreCase = true))) {
                 try {
                     val apiQuery = "collection:(feature_films) AND mediatype:(movies) AND ($trimmed)"
                     val response = withContext(ioDispatcher) {
                         apiService.searchPublicDomain(query = apiQuery, rows = 10)
                     }
                     val docs = response.response?.docs ?: emptyList()
-                    val archiveMovies = docs.mapNotNull { ArchiveMovieMapper.mapDocToMovie(it) }
-                    val currentIds = movieCache.keys.toSet()
-                    val combined = localMatches + archiveMovies.filter { it.id !in currentIds }
-                    combined.forEach { movieCache[it.id] = it }
-                    emit(combined)
+                    val previousSize = merged.size
+                    docs
+                        .mapNotNull { ArchiveMovieMapper.mapDocToMovie(it) }
+                        .filter(::matchesFilters)
+                        .forEach { movie ->
+                            movieCache[movie.id] = movie
+                            merged.putIfAbsent(movie.id, movie)
+                        }
+                    if (merged.size > previousSize) {
+                        emit(merged.values.toList())
+                    }
                 } catch (_: Exception) {
                 }
             }
         }.flowOn(ioDispatcher)
+    }
+
+    private fun normalizeLanguageCode(raw: String): String {
+        return when (val normalized = raw.trim().lowercase()) {
+            "english", "eng", "en" -> "en"
+            "russian", "rus", "ru" -> "ru"
+            "uzbek", "uzb", "uz" -> "uz"
+            "japanese", "jpn", "ja" -> "ja"
+            "french", "fra", "fre", "fr" -> "fr"
+            "german", "deu", "ger", "de" -> "de"
+            "korean", "kor", "ko" -> "ko"
+            "spanish", "spa", "es" -> "es"
+            "italian", "ita", "it" -> "it"
+            else -> normalized
+        }
     }
 
     override fun searchLiveCatalog(query: String): Flow<List<Movie>> = searchMovies(query)
@@ -955,8 +994,29 @@ class MovieCatalogRepositoryImpl(
                         val movie = TvMazeMovieMapper.mapShowToMovie(show)
                         movieCache[id] = movie
                         emit(movie)
-                        return@flow
+                    } else {
+                        emit(null)
                     }
+                    return@flow
+                }
+                if (id.startsWith("tmdb_")) {
+                    if (id.startsWith("tmdb_movie_")) {
+                        val tmdbId = id.removePrefix("tmdb_movie_").toLongOrNull()
+                        val apiKey = NetworkClient.resolveTmdbApiKey()
+                        if (tmdbId != null && apiKey.isNotBlank()) {
+                            val dto = withContext(ioDispatcher) {
+                                tmdbApiService.getMovieDetails(movieId = tmdbId, apiKey = apiKey)
+                            }
+                            val details = TmdbMovieMapper.mapDtoToMovieDetails(dto)
+                                .copy(similarMovies = getRelatedSync(id))
+                            movieCache[id] = details.movie
+                            detailsCache[id] = details
+                            emit(details.movie)
+                            return@flow
+                        }
+                    }
+                    emit(null)
+                    return@flow
                 }
                 // Try Archive metadata
                 val metaDto = withContext(ioDispatcher) { apiService.getMetadata(id) }
@@ -979,29 +1039,107 @@ class MovieCatalogRepositoryImpl(
         val localMovie = movieCache[movieId] ?: fullCatalog.firstOrNull { it.id == movieId }
 
         return flow {
-            if (localMovie != null) {
-                // If it's a TV show from TVmaze, fetch actual seasons and episodes!
-                if (localMovie.id.startsWith("tvmaze_")) {
-                    try {
-                        val showId = localMovie.id.removePrefix("tvmaze_").toLongOrNull()
-                        if (showId != null) {
-                            val episodes = withContext(ioDispatcher) { tvMazeApiService.getShowEpisodes(showId) }
-                            val seasons = TvMazeMovieMapper.mapEpisodesToSeasons(episodes)
-                            val details = MovieDetails(
-                                movie = localMovie,
-                                seasons = seasons,
-                                similarMovies = getRelatedSync(movieId),
-                                isVerifiedPublicDomain = false
-                            )
+            // 1. TVmaze TV series (works for both cached and uncached tvmaze_* IDs)
+            if (movieId.startsWith("tvmaze_")) {
+                val showId = movieId.removePrefix("tvmaze_").toLongOrNull()
+                if (showId == null) {
+                    emit(null)
+                    return@flow
+                }
+                try {
+                    val fetchedShowDto = if (localMovie == null) {
+                        withContext(ioDispatcher) { tvMazeApiService.getShowDetails(showId) }
+                    } else {
+                        null
+                    }
+                    val resolvedMovie = localMovie ?: TvMazeMovieMapper.mapShowToMovie(fetchedShowDto!!).also {
+                        movieCache[movieId] = it
+                    }
+
+                    var episodesFetched = false
+                    val episodes = try {
+                        withContext(ioDispatcher) { tvMazeApiService.getShowEpisodes(showId) }.also {
+                            episodesFetched = true
+                        }
+                    } catch (_: Exception) {
+                        emptyList()
+                    }
+
+                    val details = if (fetchedShowDto != null) {
+                        TvMazeMovieMapper.mapShowToMovieDetails(fetchedShowDto, episodes)
+                            .copy(similarMovies = getRelatedSync(movieId))
+                    } else {
+                        val seasons = TvMazeMovieMapper.mapEpisodesToSeasons(episodes)
+                        MovieDetails(
+                            movie = resolvedMovie,
+                            availableStreams = emptyList(),
+                            similarMovies = getRelatedSync(movieId),
+                            metadata = resolvedMovie.metadata,
+                            isVerifiedPublicDomain = false,
+                            cast = resolvedMovie.leadCast,
+                            director = resolvedMovie.director.takeIf { it.isNotBlank() },
+                            seasons = seasons,
+                            genres = resolvedMovie.genre
+                                .split("&", ",")
+                                .map { it.trim() }
+                                .filter { it.isNotBlank() }
+                        )
+                    }
+
+                    if (episodesFetched) {
+                        detailsCache[movieId] = details
+                    }
+                    emit(details)
+                } catch (_: Exception) {
+                    emit(null)
+                }
+                return@flow
+            }
+
+            // 2. Optional TMDB movie detail integration (never falls through to Internet Archive)
+            if (movieId.startsWith("tmdb_")) {
+                if (movieId.startsWith("tmdb_movie_")) {
+                    val tmdbId = movieId.removePrefix("tmdb_movie_").toLongOrNull()
+                    val apiKey = NetworkClient.resolveTmdbApiKey()
+                    if (tmdbId != null && apiKey.isNotBlank()) {
+                        try {
+                            val dto = withContext(ioDispatcher) {
+                                tmdbApiService.getMovieDetails(movieId = tmdbId, apiKey = apiKey)
+                            }
+                            val details = TmdbMovieMapper.mapDtoToMovieDetails(dto)
+                                .copy(similarMovies = getRelatedSync(movieId))
+                            movieCache[movieId] = details.movie
                             detailsCache[movieId] = details
                             emit(details)
                             return@flow
+                        } catch (_: Exception) {
+                            // Fall back to cached TMDB movie below if available
                         }
-                    } catch (_: Exception) {
                     }
                 }
+                if (localMovie != null) {
+                    val details = MovieDetails(
+                        movie = localMovie,
+                        availableStreams = localMovie.streams,
+                        similarMovies = getRelatedSync(movieId),
+                        metadata = localMovie.metadata,
+                        isVerifiedPublicDomain = false,
+                        trailerYoutubeKey = localMovie.trailerYoutubeKey,
+                        trailerUrl = localMovie.trailerYoutubeKey?.let { "https://www.youtube.com/watch?v=$it" },
+                        watchProviders = localMovie.watchProviders,
+                        cast = localMovie.leadCast,
+                        director = localMovie.director.takeIf { it.isNotBlank() },
+                        genres = localMovie.genre.split("&", ",").map { it.trim() }.filter { it.isNotBlank() }
+                    )
+                    emit(details)
+                } else {
+                    emit(null)
+                }
+                return@flow
+            }
 
-                // If local movie has streams or is modern
+            // 3. Curated local catalog or cached Internet Archive movie
+            if (localMovie != null) {
                 val details = MovieDetails(
                     movie = localMovie,
                     availableStreams = localMovie.streams,
@@ -1012,14 +1150,15 @@ class MovieCatalogRepositoryImpl(
                     trailerUrl = localMovie.trailerYoutubeKey?.let { "https://www.youtube.com/watch?v=$it" },
                     watchProviders = localMovie.watchProviders,
                     cast = localMovie.leadCast,
-                    director = localMovie.director
+                    director = localMovie.director.takeIf { it.isNotBlank() },
+                    genres = localMovie.genre.split("&", ",").map { it.trim() }.filter { it.isNotBlank() }
                 )
                 detailsCache[movieId] = details
                 emit(details)
                 return@flow
             }
 
-            // Remote Internet Archive fallback
+            // 4. Remote Internet Archive fallback
             try {
                 val metadataDto = withContext(ioDispatcher) { apiService.getMetadata(movieId) }
                 val details = ArchiveMovieMapper.mapMetadataToMovieDetails(movieId, metadataDto)
@@ -1047,9 +1186,9 @@ class MovieCatalogRepositoryImpl(
         return try {
             val metaDto = withContext(ioDispatcher) { apiService.getMetadata(identifier) }
             val details = ArchiveMovieMapper.mapMetadataToMovieDetails(identifier, metaDto, movie)
-            details.availableStreams.firstOrNull()?.url ?: movie.streamUrl.takeIf { it.isNotBlank() } ?: "https://archive.org/download/his_girl_friday/his_girl_friday.mp4"
+            details.availableStreams.firstOrNull()?.url.orEmpty()
         } catch (_: Exception) {
-            if (movie.streamUrl.isNotBlank()) movie.streamUrl else "https://archive.org/download/his_girl_friday/his_girl_friday.mp4"
+            ""
         }
     }
 

@@ -163,6 +163,14 @@ class AppUpdateManagerImpl(
                 return@withContext
             }
 
+            if (!isValidSha256(manifest.sha256)) {
+                _downloadState.value = UpdateDownloadState.Error(
+                    "Integrity verification failed: a valid 64-character SHA-256 checksum is required.",
+                    canRetry = false
+                )
+                return@withContext
+            }
+
             val updatesDir = File(cacheDirProvider(), "updates")
             if (!updatesDir.exists()) {
                 updatesDir.mkdirs()
@@ -248,16 +256,19 @@ class AppUpdateManagerImpl(
 
             val calculatedHash = digest.digest().joinToString("") { "%02x".format(it) }
 
-            if (!manifest.sha256.isNullOrBlank()) {
-                val expectedHash = manifest.sha256.trim()
-                if (!calculatedHash.equals(expectedHash, ignoreCase = true)) {
-                    if (partFile.exists()) partFile.delete()
-                    _downloadState.value = UpdateDownloadState.Error(
-                        "Integrity verification failed. Computed SHA-256 does not match server signature.",
-                        canRetry = true
-                    )
-                    return@withContext
-                }
+            val expectedHash = manifest.sha256!!.trim().lowercase()
+            val hashMatches = MessageDigest.isEqual(
+                calculatedHash.lowercase().toByteArray(Charsets.UTF_8),
+                expectedHash.toByteArray(Charsets.UTF_8)
+            )
+            if (!hashMatches) {
+                if (partFile.exists()) partFile.delete()
+                if (finalFile.exists()) finalFile.delete()
+                _downloadState.value = UpdateDownloadState.Error(
+                    "Integrity verification failed. Computed SHA-256 does not match server signature.",
+                    canRetry = true
+                )
+                return@withContext
             }
 
             // Rename part file to completed APK
@@ -348,8 +359,13 @@ class AppUpdateManagerImpl(
         _downloadState.value = UpdateDownloadState.Idle
     }
 
+    internal fun isValidSha256(hash: String?): Boolean {
+        val trimmed = hash?.trim() ?: return false
+        return trimmed.length == 64 && trimmed.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }
+    }
+
     private fun verifySha256(file: File, expectedHash: String?): Boolean {
-        if (expectedHash.isNullOrBlank()) return true
+        if (!isValidSha256(expectedHash)) return false
         return try {
             val digest = MessageDigest.getInstance("SHA-256")
             file.inputStream().use { input ->
@@ -360,7 +376,10 @@ class AppUpdateManagerImpl(
                 }
             }
             val calculated = digest.digest().joinToString("") { "%02x".format(it) }
-            calculated.equals(expectedHash.trim(), ignoreCase = true)
+            MessageDigest.isEqual(
+                calculated.lowercase().toByteArray(Charsets.UTF_8),
+                expectedHash!!.trim().lowercase().toByteArray(Charsets.UTF_8)
+            )
         } catch (e: Exception) {
             false
         }
