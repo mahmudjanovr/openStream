@@ -83,4 +83,52 @@ class UserProfileRepositoryTest {
         assertTrue(deleted)
         assertEquals(1, repository.profiles.first().size)
     }
+
+    @Test
+    fun switchProfile_ignoresUnknownIdAndReactsToValidSwitch() = runTest {
+        val second = repository.createProfile(name = "Cinema Buff", avatarId = "clapper")
+
+        // Unknown ID must not corrupt active profile
+        repository.switchProfile("non-existent-id")
+        assertEquals(UserProfile.DEFAULT_PROFILE_ID, repository.activeProfileId.first())
+        assertEquals(UserProfile.DEFAULT_PROFILE_ID, repository.activeProfile.first().id)
+
+        // Valid ID reactively updates both activeProfileId and activeProfile
+        repository.switchProfile(second.id)
+        assertEquals(second.id, repository.activeProfileId.first())
+        assertEquals("Cinema Buff", repository.activeProfile.first().name)
+    }
+
+    @Test
+    fun deleteActiveProfile_fallsBackToRemainingProfile() = runTest {
+        val second = repository.createProfile(name = "Temporary", avatarId = "popcorn")
+        repository.switchProfile(second.id)
+        assertEquals(second.id, repository.activeProfile.first().id)
+
+        val deleted = repository.deleteProfile(second.id)
+        assertTrue(deleted)
+        assertEquals(UserProfile.DEFAULT_PROFILE_ID, repository.activeProfileId.first())
+        assertEquals(UserProfile.DEFAULT_PROFILE_ID, repository.activeProfile.first().id)
+    }
+
+    @Test
+    fun updateProfile_persistsModifiedFields() = runTest {
+        val second = repository.createProfile(name = "Old Name", avatarId = "star")
+        repository.updateProfile(second.copy(name = "New Name", avatarId = "camera"))
+
+        val updated = repository.profiles.first().first { it.id == second.id }
+        assertEquals("New Name", updated.name)
+        assertEquals("camera", updated.avatarId)
+    }
+
+    @Test
+    fun getCurrentProfiles_recoversDefaultProfileOnCorruptOrEmptyJson() {
+        val fromCorrupt = repository.getCurrentProfiles("{not-valid-json")
+        assertEquals(1, fromCorrupt.size)
+        assertEquals(UserProfile.DEFAULT_PROFILE_ID, fromCorrupt.first().id)
+
+        val fromEmptyArray = repository.getCurrentProfiles("[]")
+        assertEquals(1, fromEmptyArray.size)
+        assertEquals(UserProfile.DEFAULT_PROFILE_ID, fromEmptyArray.first().id)
+    }
 }

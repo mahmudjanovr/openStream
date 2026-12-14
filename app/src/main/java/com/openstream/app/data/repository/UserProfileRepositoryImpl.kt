@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
@@ -45,14 +46,7 @@ class UserProfileRepositoryImpl(
                 if (exception is IOException) emit(emptyPreferences()) else throw exception
             }
             .map { prefs ->
-                val json = prefs[Keys.PROFILES_JSON]
-                if (json.isNullOrBlank()) {
-                    listOf(UserProfile.createDefault())
-                } else {
-                    val type = object : TypeToken<List<UserProfile>>() {}.type
-                    val list: List<UserProfile>? = gson.fromJson(json, type)
-                    if (list.isNullOrEmpty()) listOf(UserProfile.createDefault()) else list
-                }
+                getCurrentProfiles(prefs[Keys.PROFILES_JSON])
             }
     } else {
         memoryProfiles.asStateFlow()
@@ -64,10 +58,14 @@ class UserProfileRepositoryImpl(
                 if (exception is IOException) emit(emptyPreferences()) else throw exception
             }
             .map { prefs ->
-                prefs[Keys.ACTIVE_PROFILE_ID] ?: UserProfile.DEFAULT_PROFILE_ID
+                val list = getCurrentProfiles(prefs[Keys.PROFILES_JSON])
+                val storedId = prefs[Keys.ACTIVE_PROFILE_ID]
+                list.firstOrNull { it.id == storedId }?.id ?: list.first().id
             }
     } else {
-        memoryActiveId.asStateFlow()
+        combine(memoryProfiles, memoryActiveId) { list, activeId ->
+            list.firstOrNull { it.id == activeId }?.id ?: list.first().id
+        }
     }
 
     override val activeProfile: Flow<UserProfile> = if (context != null) {
@@ -77,18 +75,12 @@ class UserProfileRepositoryImpl(
             }
             .map { prefs ->
                 val currentId = prefs[Keys.ACTIVE_PROFILE_ID] ?: UserProfile.DEFAULT_PROFILE_ID
-                val json = prefs[Keys.PROFILES_JSON]
-                val list: List<UserProfile> = if (json.isNullOrBlank()) {
-                    listOf(UserProfile.createDefault())
-                } else {
-                    val type = object : TypeToken<List<UserProfile>>() {}.type
-                    gson.fromJson(json, type) ?: listOf(UserProfile.createDefault())
-                }
-                list.firstOrNull { it.id == currentId } ?: list.firstOrNull() ?: UserProfile.createDefault()
+                val list = getCurrentProfiles(prefs[Keys.PROFILES_JSON])
+                list.firstOrNull { it.id == currentId } ?: list.first()
             }
     } else {
-        memoryProfiles.asStateFlow().map { list ->
-            list.firstOrNull { it.id == memoryActiveId.value } ?: list.first()
+        combine(memoryProfiles, memoryActiveId) { list, activeId ->
+            list.firstOrNull { it.id == activeId } ?: list.first()
         }
     }
 
@@ -186,18 +178,24 @@ class UserProfileRepositoryImpl(
     override suspend fun switchProfile(profileId: String): Unit = withContext(ioDispatcher) {
         if (context != null) {
             context.profilesDataStore.edit { prefs ->
-                prefs[Keys.ACTIVE_PROFILE_ID] = profileId
+                val currentList = getCurrentProfiles(prefs[Keys.PROFILES_JSON])
+                if (currentList.any { it.id == profileId }) {
+                    prefs[Keys.ACTIVE_PROFILE_ID] = profileId
+                }
             }
         } else {
-            memoryActiveId.value = profileId
+            if (memoryProfiles.value.any { it.id == profileId }) {
+                memoryActiveId.value = profileId
+            }
         }
     }
 
-    private fun getCurrentProfiles(json: String?): List<UserProfile> {
+    internal fun getCurrentProfiles(json: String?): List<UserProfile> {
         if (json.isNullOrBlank()) return listOf(UserProfile.createDefault())
         return try {
             val type = object : TypeToken<List<UserProfile>>() {}.type
-            gson.fromJson(json, type) ?: listOf(UserProfile.createDefault())
+            val parsed: List<UserProfile>? = gson.fromJson(json, type)
+            if (parsed.isNullOrEmpty()) listOf(UserProfile.createDefault()) else parsed
         } catch (_: Exception) {
             listOf(UserProfile.createDefault())
         }

@@ -42,9 +42,20 @@ class SettingsViewModel(
         }
     }
 
-    fun createProfile(name: String, avatarId: String, preferredGenres: List<String>) {
+    fun createProfile(
+        name: String,
+        avatarId: String,
+        preferredGenres: List<String>,
+        languageCode: String? = null
+    ) {
         viewModelScope.launch {
-            userProfileRepository?.createProfile(name, avatarId, preferredGenres)
+            userProfileRepository?.createProfile(name, avatarId, preferredGenres, languageCode)
+        }
+    }
+
+    fun updateProfile(profile: UserProfile) {
+        viewModelScope.launch {
+            userProfileRepository?.updateProfile(profile)
         }
     }
 

@@ -74,4 +74,74 @@ class ProfileDataIsolationTest {
         assertEquals(45_000L, posA["metropolis-1927"])
         assertEquals(120_000L, posB["metropolis-1927"])
     }
+
+    @Test
+    fun playbackHistory_remainsIsolatedAcrossProfileSwitchesAndRestarts() = runTest {
+        val historyRepo = PlaybackHistoryRepositoryImpl(userPrefs)
+        val movieA = com.openstream.app.domain.model.Movie(
+            id = "tvmaze_1001",
+            title = "Profile A Show",
+            durationMinutes = 60
+        )
+        val movieB = com.openstream.app.domain.model.Movie(
+            id = "tmdb_movie_2002",
+            title = "Profile B Film",
+            durationMinutes = 120
+        )
+
+        // Profile A watches movieA
+        userPrefs.setActiveProfile(profileA)
+        historyRepo.recordPlayback(movieA, 900_000L) // 15 min
+        assertEquals(listOf("tvmaze_1001"), historyRepo.getPlaybackHistory().first().map { it.id })
+
+        // Switch to Profile B -> must NOT see Profile A's history
+        userPrefs.setActiveProfile(profileB)
+        assertTrue(historyRepo.getPlaybackHistory().first().isEmpty())
+
+        // Profile B watches movieB
+        historyRepo.recordPlayback(movieB, 1_800_000L) // 30 min
+        assertEquals(listOf("tmdb_movie_2002"), historyRepo.getPlaybackHistory().first().map { it.id })
+
+        // Clearing Profile B must NOT affect Profile A
+        historyRepo.clearHistory()
+        assertTrue(historyRepo.getPlaybackHistory().first().isEmpty())
+
+        // Switch back to Profile A -> movieA still present even in a fresh repo instance (simulated restart)
+        userPrefs.setActiveProfile(profileA)
+        val restartedHistoryRepo = PlaybackHistoryRepositoryImpl(userPrefs)
+        val restoredA = restartedHistoryRepo.getPlaybackHistory().first()
+        assertEquals(listOf("tvmaze_1001"), restoredA.map { it.id })
+        assertEquals(0.25f, restoredA.first().playbackProgressPercentage!!, 0.01f)
+    }
+
+    @Test
+    fun libraryRemoteWatchlist_remainsIsolatedBetweenProfiles() = runTest {
+        val catalogRepo = MovieCatalogRepositoryImpl(
+            userPreferencesRepository = userPrefs,
+            apiService = com.openstream.app.fake.FakeArchiveApiService()
+        )
+        val libraryRepo = LibraryRepositoryImpl(userPrefs, catalogRepo)
+        val sharedRemoteMovie = com.openstream.app.domain.model.Movie(
+            id = "tvmaze_3003",
+            title = "Shared Catalog Show",
+            mediaType = "tv"
+        )
+
+        userPrefs.setActiveProfile(profileA)
+        libraryRepo.toggleWatchlist(sharedRemoteMovie)
+        assertEquals(listOf("tvmaze_3003"), libraryRepo.getWatchlist().first().map { it.id })
+
+        // Profile B has empty watchlist
+        userPrefs.setActiveProfile(profileB)
+        assertTrue(libraryRepo.getWatchlist().first().isEmpty())
+
+        // Profile B adds the same remote movie; Profile A removing it must keep metadata intact for Profile B
+        libraryRepo.toggleWatchlist(sharedRemoteMovie)
+        userPrefs.setActiveProfile(profileA)
+        libraryRepo.toggleWatchlist(sharedRemoteMovie) // remove from A
+        assertTrue(libraryRepo.getWatchlist().first().isEmpty())
+
+        userPrefs.setActiveProfile(profileB)
+        assertEquals(listOf("tvmaze_3003"), libraryRepo.getWatchlist().first().map { it.id })
+    }
 }

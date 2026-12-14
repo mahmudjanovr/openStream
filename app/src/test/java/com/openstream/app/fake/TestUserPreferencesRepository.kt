@@ -40,6 +40,9 @@ class TestUserPreferencesRepository(
     private val _profilePositions = mutableMapOf<String, MutableStateFlow<Map<String, Long>>>(
         initialActiveProfileId to MutableStateFlow(emptyMap())
     )
+    private val _profileRecentSearches = mutableMapOf<String, MutableStateFlow<List<String>>>(
+        initialActiveProfileId to MutableStateFlow(initialRecentSearches)
+    )
 
     private val _watchlistMovieIds = MutableStateFlow(initialWatchlist)
     override val watchlistMovieIds: Flow<Set<String>> = _watchlistMovieIds.asStateFlow()
@@ -61,6 +64,7 @@ class TestUserPreferencesRepository(
         _watchlistMovieIds.value = _profileWatchlists.getOrPut(profileId) { MutableStateFlow(emptySet()) }.value
         _favoriteMovieIds.value = _profileFavorites.getOrPut(profileId) { MutableStateFlow(emptySet()) }.value
         _playbackPositions.value = _profilePositions.getOrPut(profileId) { MutableStateFlow(emptyMap()) }.value
+        _recentSearches.value = _profileRecentSearches.getOrPut(profileId) { MutableStateFlow(emptyList()) }.value
     }
 
     override fun getWatchlistForProfile(profileId: String): Flow<Set<String>> {
@@ -128,14 +132,24 @@ class TestUserPreferencesRepository(
     override suspend fun addRecentSearch(query: String, profileId: String?) {
         val trimmed = query.trim()
         if (trimmed.isNotBlank()) {
-            val updated = (_recentSearches.value.filter { !it.equals(trimmed, ignoreCase = true) }).toMutableList()
+            val target = profileId ?: _activeProfileId.value
+            val flow = _profileRecentSearches.getOrPut(target) { MutableStateFlow(emptyList()) }
+            val updated = (flow.value.filter { !it.equals(trimmed, ignoreCase = true) }).toMutableList()
             updated.add(0, trimmed)
-            _recentSearches.value = updated.take(10)
+            val capped = updated.take(10)
+            flow.value = capped
+            if (target == _activeProfileId.value) {
+                _recentSearches.value = capped
+            }
         }
     }
 
     override suspend fun clearRecentSearches(profileId: String?) {
-        _recentSearches.value = emptyList()
+        val target = profileId ?: _activeProfileId.value
+        _profileRecentSearches.getOrPut(target) { MutableStateFlow(emptyList()) }.value = emptyList()
+        if (target == _activeProfileId.value) {
+            _recentSearches.value = emptyList()
+        }
     }
 
     override suspend fun savePlaybackPosition(movieId: String, positionMs: Long, profileId: String?) {
