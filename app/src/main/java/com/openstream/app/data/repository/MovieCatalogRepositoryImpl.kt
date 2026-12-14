@@ -65,6 +65,9 @@ class MovieCatalogRepositoryImpl(
     // Feed TTL cache + cancellation-safe ref-counted per-key Mutexes
     private val feedCache = ConcurrentHashMap<String, TimedFeedEntry>()
     private val feedMutexes = ConcurrentHashMap<String, RefCountedMutex>()
+    private val diskHydrationMutex = Mutex()
+    @Volatile
+    private var isDiskCacheHydrated: Boolean = false
 
     private val fallbackSearches = MutableStateFlow(
         listOf("Dune", "Oppenheimer", "Spider-Man", "Metropolis", "Keaton", "Shōgun", "Batman")
@@ -75,6 +78,24 @@ class MovieCatalogRepositoryImpl(
     internal fun isMovieCached(id: String): Boolean = movieCache.containsKey(id)
     internal fun isDetailsCached(id: String): Boolean = detailsCache.containsKey(id)
     internal fun activeFeedMutexCount(): Int = feedMutexes.size
+
+    private suspend fun ensureDiskCacheHydrated() {
+        val manager = cacheManager ?: return
+        if (isDiskCacheHydrated) return
+        diskHydrationMutex.withLock {
+            if (isDiskCacheHydrated) return@withLock
+            withContext(ioDispatcher) {
+                manager.pruneOldCache()
+                val persisted = manager.getCachedCatalog()
+                persisted?.forEach { movie ->
+                    if (movie.id.isNotBlank() && movie.id !in bundledCatalogIds && !movieCache.containsKey(movie.id)) {
+                        movieCache[movie.id] = movie
+                    }
+                }
+            }
+            isDiskCacheHydrated = true
+        }
+    }
 
     private suspend fun fetchFeedWithCache(
         cacheKey: String,
@@ -104,6 +125,9 @@ class MovieCatalogRepositoryImpl(
                 if (fresh.isNotEmpty()) {
                     fresh.forEach { movieCache[it.id] = it }
                     feedCache[cacheKey] = TimedFeedEntry(movies = fresh, cachedAtMs = clockMs())
+                    withContext(ioDispatcher) {
+                        cacheManager?.mergeAndSaveCatalog(fresh)
+                    }
                 }
                 fresh
             }
@@ -750,15 +774,10 @@ class MovieCatalogRepositoryImpl(
 
     // Combined catalog for in-memory resolution and instant local caching
     private val fullCatalog: List<Movie> = modernCinemaList + tvSeriesList + classicCinemaList
+    private val bundledCatalogIds: Set<String> = fullCatalog.mapTo(hashSetOf()) { it.id }
 
     init {
         fullCatalog.forEach { movieCache[it.id] = it }
-        val cached = cacheManager?.getCachedCatalog()
-        if (!cached.isNullOrEmpty()) {
-            cached.forEach { movieCache[it.id] = it }
-        } else {
-            cacheManager?.saveCatalog(fullCatalog)
-        }
     }
 
     // Sprint 1 Methods: Modern Multi-Source Sections
@@ -1071,12 +1090,19 @@ class MovieCatalogRepositoryImpl(
         }
         return flow {
             try {
+                ensureDiskCacheHydrated()
+                val hydrated = movieCache[id]
+                if (hydrated != null) {
+                    emit(hydrated)
+                    return@flow
+                }
                 if (id.startsWith("tvmaze_")) {
                     val showId = id.removePrefix("tvmaze_").toLongOrNull()
                     if (showId != null) {
                         val show = withContext(ioDispatcher) { tvMazeApiService.getShowDetails(showId) }
                         val movie = TvMazeMovieMapper.mapShowToMovie(show)
                         movieCache[id] = movie
+                        cacheManager?.mergeAndSaveCatalog(listOf(movie))
                         emit(movie)
                     } else {
                         emit(null)
@@ -1095,6 +1121,7 @@ class MovieCatalogRepositoryImpl(
                                 .copy(similarMovies = getRelatedSync(id))
                             movieCache[id] = details.movie
                             detailsCache[id] = details
+                            cacheManager?.mergeAndSaveCatalog(listOf(details.movie))
                             emit(details.movie)
                             return@flow
                         }
@@ -1107,7 +1134,10 @@ class MovieCatalogRepositoryImpl(
                 val details = ArchiveMovieMapper.mapMetadataToMovieDetails(id, metaDto)
                 movieCache[id] = details.movie
                 detailsCache[id] = details
+                cacheManager?.mergeAndSaveCatalog(listOf(details.movie))
                 emit(details.movie)
+            } catch (e: CancellationException) {
+                throw e
             } catch (_: Exception) {
                 emit(null)
             }
@@ -1120,9 +1150,10 @@ class MovieCatalogRepositoryImpl(
             return flowOf(cachedDetails)
         }
 
-        val localMovie = movieCache[movieId] ?: fullCatalog.firstOrNull { it.id == movieId }
-
         return flow {
+            ensureDiskCacheHydrated()
+            val localMovie = movieCache[movieId] ?: fullCatalog.firstOrNull { it.id == movieId }
+
             // 1. TVmaze TV series (works for both cached and uncached tvmaze_* IDs)
             if (movieId.startsWith("tvmaze_")) {
                 val showId = movieId.removePrefix("tvmaze_").toLongOrNull()
@@ -1138,6 +1169,7 @@ class MovieCatalogRepositoryImpl(
                     }
                     val resolvedMovie = localMovie ?: TvMazeMovieMapper.mapShowToMovie(fetchedShowDto!!).also {
                         movieCache[movieId] = it
+                        cacheManager?.mergeAndSaveCatalog(listOf(it))
                     }
 
                     var episodesFetched = false
@@ -1145,6 +1177,8 @@ class MovieCatalogRepositoryImpl(
                         withContext(ioDispatcher) { tvMazeApiService.getShowEpisodes(showId) }.also {
                             episodesFetched = true
                         }
+                    } catch (e: CancellationException) {
+                        throw e
                     } catch (_: Exception) {
                         emptyList()
                     }

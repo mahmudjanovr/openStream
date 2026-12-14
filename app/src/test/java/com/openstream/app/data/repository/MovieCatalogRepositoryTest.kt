@@ -816,4 +816,64 @@ class MovieCatalogRepositoryTest {
             com.openstream.app.data.remote.api.NetworkClient.customTmdbApiKey = prevKey
         }
     }
+
+    @Test
+    fun persistentDiskCache_hydratesRemoteMovieAfterRestartWithoutOverwritingBundledCatalog() = runTest {
+        val tempDir = java.nio.file.Files.createTempDirectory("openstream_cache_test").toFile()
+        try {
+            var nowMs = 50_000L
+            val diskCache = com.openstream.app.data.local.CatalogCacheManager(
+                cacheDir = tempDir,
+                defaultTtlMs = 60 * 60 * 1000L,
+                clockMs = { nowMs }
+            )
+
+            // Seed disk cache with a stale copy of a bundled movie ("metropolis-1927")
+            diskCache.saveCatalog(
+                listOf(
+                    com.openstream.app.domain.model.Movie(
+                        id = "metropolis-1927",
+                        title = "STALE CORRUPTED TITLE",
+                        year = 1900
+                    )
+                )
+            )
+
+            // Fetch remote TVmaze show in Repo 1 -> persisted into disk cache
+            val tvMaze = object : TvMazeApiService {
+                override suspend fun getShows(page: Int) =
+                    listOf(TvMazeShowDto(id = 7777L, name = "Persisted Remote Series"))
+                override suspend fun searchShows(query: String) = emptyList<TvMazeSearchResultDto>()
+                override suspend fun getShowDetails(showId: Long): TvMazeShowDto {
+                    throw java.io.IOException("Offline after restart")
+                }
+                override suspend fun getShowEpisodes(showId: Long) = emptyList<TvMazeEpisodeDto>()
+            }
+            val repo1 = MovieCatalogRepositoryImpl(
+                apiService = FakeArchiveApiService(),
+                tvMazeApiService = tvMaze,
+                cacheManager = diskCache,
+                ioDispatcher = kotlinx.coroutines.Dispatchers.Unconfined
+            )
+            repo1.getPopularTvSeries().toList()
+
+            // Simulate app restart with offline remote service -> Repo 2 hydrates remote movie from disk
+            val repo2 = MovieCatalogRepositoryImpl(
+                apiService = FakeArchiveApiService().apply { shouldThrowError = true },
+                tvMazeApiService = tvMaze,
+                cacheManager = diskCache,
+                ioDispatcher = kotlinx.coroutines.Dispatchers.Unconfined
+            )
+            val restoredRemote = repo2.getMovieById("tvmaze_7777").first()
+            assertNotNull(restoredRemote)
+            assertEquals("Persisted Remote Series", restoredRemote!!.title)
+
+            // Bundled curated catalog item must NOT be overwritten by stale disk entry
+            val bundled = repo2.getMovieById("metropolis-1927").first()
+            assertNotNull(bundled)
+            assertEquals("Metropolis", bundled!!.title)
+        } finally {
+            tempDir.deleteRecursively()
+        }
+    }
 }
