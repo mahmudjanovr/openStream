@@ -78,12 +78,32 @@ class PlaybackHistoryRepositoryImpl(
     override suspend fun clearHistory() {
         val profileId = userPreferencesRepository?.activeProfileId?.firstOrNull()
             ?: UserProfile.DEFAULT_PROFILE_ID
+        clearProfileHistory(profileId, clearPersistedPositions = true)
+    }
+
+    internal suspend fun clearProfileHistory(
+        profileId: String,
+        clearPersistedPositions: Boolean = false
+    ) {
+        val clearedIds = linkedSetOf<String>()
+        profileHistories.value[profileId]?.forEach { clearedIds.add(it.id) }
+        if (clearPersistedPositions) {
+            userPreferencesRepository?.getPlaybackPositionsForProfile(profileId)
+                ?.firstOrNull()
+                ?.keys
+                ?.let { clearedIds.addAll(it) }
+        }
 
         val allProfiles = profileHistories.value.toMutableMap()
-        allProfiles[profileId] = emptyList()
+        allProfiles.remove(profileId)
         profileHistories.value = allProfiles
 
-        userPreferencesRepository?.clearPlaybackPositions(profileId = profileId)
+        if (clearPersistedPositions) {
+            userPreferencesRepository?.clearPlaybackPositions(profileId = profileId)
+            clearedIds.forEach { movieId ->
+                userPreferencesRepository?.removeMovieMetadataIfUnused(movieId)
+            }
+        }
     }
 
     private fun computeProgress(movie: Movie, positionMs: Long): Float? {

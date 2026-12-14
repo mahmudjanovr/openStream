@@ -876,4 +876,29 @@ class MovieCatalogRepositoryTest {
             tempDir.deleteRecursively()
         }
     }
+
+    @Test
+    fun getMovieDetails_rethrowsCancellationExceptionInsteadOfEmittingNull() = runTest {
+        val cancellingTvMaze = object : TvMazeApiService {
+            override suspend fun getShows(page: Int) = emptyList<TvMazeShowDto>()
+            override suspend fun searchShows(query: String) = emptyList<TvMazeSearchResultDto>()
+            override suspend fun getShowDetails(showId: Long): TvMazeShowDto {
+                throw kotlinx.coroutines.CancellationException("Cancelled detail request")
+            }
+            override suspend fun getShowEpisodes(showId: Long) = emptyList<TvMazeEpisodeDto>()
+        }
+        val repo = MovieCatalogRepositoryImpl(
+            apiService = FakeArchiveApiService(),
+            tvMazeApiService = cancellingTvMaze,
+            ioDispatcher = kotlinx.coroutines.Dispatchers.Unconfined
+        )
+
+        var caughtCancellation = false
+        try {
+            repo.getMovieDetails("tvmaze_4444").first()
+        } catch (_: kotlinx.coroutines.CancellationException) {
+            caughtCancellation = true
+        }
+        assertTrue("getMovieDetails must propagate CancellationException", caughtCancellation)
+    }
 }

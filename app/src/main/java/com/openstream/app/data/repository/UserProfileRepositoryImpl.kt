@@ -26,7 +26,8 @@ private val Context.profilesDataStore by preferencesDataStore(name = "openstream
 
 class UserProfileRepositoryImpl(
     private val context: Context? = null,
-    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val onProfileDeleted: (suspend (String) -> Unit)? = null
 ) : UserProfileRepository {
 
     private val gson = Gson()
@@ -138,8 +139,8 @@ class UserProfileRepositoryImpl(
     }
 
     override suspend fun deleteProfile(profileId: String): Boolean = withContext(ioDispatcher) {
-        if (context != null) {
-            var deleted = false
+        val deleted = if (context != null) {
+            var removed = false
             context.profilesDataStore.edit { prefs ->
                 val currentList = getCurrentProfiles(prefs[Keys.PROFILES_JSON]).toMutableList()
                 if (currentList.size > 1) {
@@ -147,7 +148,7 @@ class UserProfileRepositoryImpl(
                     if (toRemove != null) {
                         currentList.remove(toRemove)
                         prefs[Keys.PROFILES_JSON] = gson.toJson(currentList)
-                        deleted = true
+                        removed = true
 
                         // If deleted active profile, revert active to first available
                         val activeId = prefs[Keys.ACTIVE_PROFILE_ID]
@@ -157,7 +158,7 @@ class UserProfileRepositoryImpl(
                     }
                 }
             }
-            deleted
+            removed
         } else {
             val list = memoryProfiles.value.toMutableList()
             if (list.size > 1) {
@@ -168,11 +169,25 @@ class UserProfileRepositoryImpl(
                     if (memoryActiveId.value == profileId) {
                         memoryActiveId.value = list.first().id
                     }
-                    return@withContext true
+                    true
+                } else {
+                    false
                 }
+            } else {
+                false
             }
-            false
         }
+
+        if (deleted) {
+            try {
+                onProfileDeleted?.invoke(profileId)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Never fail profile deletion due to best-effort preference cleanup
+            }
+        }
+        deleted
     }
 
     override suspend fun switchProfile(profileId: String): Unit = withContext(ioDispatcher) {

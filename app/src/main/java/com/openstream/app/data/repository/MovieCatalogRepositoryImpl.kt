@@ -1208,6 +1208,8 @@ class MovieCatalogRepositoryImpl(
                         detailsCache[movieId] = details
                     }
                     emit(details)
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (_: Exception) {
                     emit(null)
                 }
@@ -1228,8 +1230,11 @@ class MovieCatalogRepositoryImpl(
                                 .copy(similarMovies = getRelatedSync(movieId))
                             movieCache[movieId] = details.movie
                             detailsCache[movieId] = details
+                            cacheManager?.mergeAndSaveCatalog(listOf(details.movie))
                             emit(details)
                             return@flow
+                        } catch (e: CancellationException) {
+                            throw e
                         } catch (_: Exception) {
                             // Fall back to cached TMDB movie below if available
                         }
@@ -1283,7 +1288,10 @@ class MovieCatalogRepositoryImpl(
                 val fullDetails = details.copy(similarMovies = getRelatedSync(movieId))
                 movieCache[movieId] = fullDetails.movie
                 detailsCache[movieId] = fullDetails
+                cacheManager?.mergeAndSaveCatalog(listOf(fullDetails.movie))
                 emit(fullDetails)
+            } catch (e: CancellationException) {
+                throw e
             } catch (_: Exception) {
                 emit(null)
             }

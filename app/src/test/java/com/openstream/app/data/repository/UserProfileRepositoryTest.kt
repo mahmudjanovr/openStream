@@ -131,4 +131,26 @@ class UserProfileRepositoryTest {
         assertEquals(1, fromEmptyArray.size)
         assertEquals(UserProfile.DEFAULT_PROFILE_ID, fromEmptyArray.first().id)
     }
+
+    @Test
+    fun deleteProfile_invokesOnProfileDeletedOnlyWhenDeletionSucceeds() = runTest {
+        val deletedIds = mutableListOf<String>()
+        val repoWithCallback = UserProfileRepositoryImpl(
+            context = null,
+            onProfileDeleted = { deletedIds.add(it) }
+        )
+
+        // Last profile cannot be deleted -> callback must NOT fire
+        assertFalse(repoWithCallback.deleteProfile(UserProfile.DEFAULT_PROFILE_ID))
+        assertTrue(deletedIds.isEmpty())
+
+        // Deleting non-existent ID when multiple exist -> callback must NOT fire
+        val second = repoWithCallback.createProfile(name = "Second", avatarId = "star")
+        assertFalse(repoWithCallback.deleteProfile("missing-id"))
+        assertTrue(deletedIds.isEmpty())
+
+        // Valid deletion -> callback fires exactly once with deleted ID
+        assertTrue(repoWithCallback.deleteProfile(second.id))
+        assertEquals(listOf(second.id), deletedIds)
+    }
 }

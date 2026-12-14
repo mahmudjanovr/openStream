@@ -52,7 +52,14 @@ class DefaultAppContainer(private val context: Context) : AppContainer {
     }
 
     override val userProfileRepository: UserProfileRepository by lazy {
-        UserProfileRepositoryImpl(context)
+        UserProfileRepositoryImpl(
+            context = context,
+            onProfileDeleted = { deletedProfileId ->
+                userPreferencesRepository.clearProfileData(deletedProfileId)
+                (playbackHistoryRepository as? PlaybackHistoryRepositoryImpl)
+                    ?.clearProfileHistory(deletedProfileId, clearPersistedPositions = false)
+            }
+        )
     }
 
     override val userPreferencesRepository: UserPreferencesRepository by lazy {

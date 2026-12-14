@@ -169,4 +169,24 @@ class TestUserPreferencesRepository(
             _playbackPositions.value = emptyMap()
         }
     }
+
+    override suspend fun clearProfileData(profileId: String) {
+        if (profileId.isBlank()) return
+        val candidateIds = linkedSetOf<String>()
+        _profileWatchlists.remove(profileId)?.value?.let { candidateIds.addAll(it) }
+        _profileFavorites.remove(profileId)?.value?.let { candidateIds.addAll(it) }
+        _profilePositions.remove(profileId)?.value?.keys?.let { candidateIds.addAll(it) }
+        _profileRecentSearches.remove(profileId)
+
+        if (profileId == _activeProfileId.value) {
+            _watchlistMovieIds.value = emptySet()
+            _favoriteMovieIds.value = emptySet()
+            _playbackPositions.value = emptyMap()
+            _recentSearches.value = emptyList()
+        }
+
+        candidateIds.forEach { movieId ->
+            removeMovieMetadataIfUnused(movieId)
+        }
+    }
 }

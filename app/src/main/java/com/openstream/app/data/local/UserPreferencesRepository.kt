@@ -88,6 +88,7 @@ interface UserPreferencesRepository {
     suspend fun clearRecentSearches(profileId: String? = null)
     suspend fun savePlaybackPosition(movieId: String, positionMs: Long, profileId: String? = null)
     suspend fun clearPlaybackPositions(profileId: String? = null)
+    suspend fun clearProfileData(profileId: String)
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -307,26 +308,7 @@ class UserPreferencesRepositoryImpl(
     override suspend fun removeMovieMetadataIfUnused(movieId: String) {
         if (movieId.isBlank()) return
         context.dataStore.edit { preferences ->
-            val isReferenced = preferences.asMap().any { (key, value) ->
-                val name = key.name
-                when {
-                    name == LegacyKeys.WATCHLIST_IDS.name ||
-                        name == LegacyKeys.FAVORITE_IDS.name ||
-                        name.startsWith("watchlist_movie_ids_") ||
-                        name.startsWith("favorite_movie_ids_") -> {
-                        (value as? Set<*>)?.contains(movieId) == true
-                    }
-                    name == LegacyKeys.PLAYBACK_POSITIONS.name ||
-                        name.startsWith("playback_positions_csv_") -> {
-                        val raw = (value as? String).orEmpty()
-                        raw.isNotBlank() && raw.split(";;;").any { entry ->
-                            entry.substringBefore(":::") == movieId
-                        }
-                    }
-                    else -> false
-                }
-            }
-            if (!isReferenced) {
+            if (!isMovieReferencedInPreferences(preferences, movieId)) {
                 val current = SavedMoviesCodec.decode(preferences[LegacyKeys.SAVED_MOVIES_JSON]).toMutableMap()
                 if (current.remove(movieId) != null) {
                     preferences[LegacyKeys.SAVED_MOVIES_JSON] = SavedMoviesCodec.encode(current)
@@ -395,6 +377,55 @@ class UserPreferencesRepositoryImpl(
             preferences[playbackPositionsKey(target)] = ""
             if (target == UserProfile.DEFAULT_PROFILE_ID) {
                 preferences[LegacyKeys.PLAYBACK_POSITIONS] = ""
+            }
+        }
+    }
+
+    override suspend fun clearProfileData(profileId: String) {
+        if (profileId.isBlank()) return
+        context.dataStore.edit { preferences ->
+            preferences.remove(watchlistKey(profileId))
+            preferences.remove(favoriteKey(profileId))
+            preferences.remove(recentSearchesKey(profileId))
+            preferences.remove(playbackPositionsKey(profileId))
+            if (profileId == UserProfile.DEFAULT_PROFILE_ID) {
+                preferences.remove(LegacyKeys.WATCHLIST_IDS)
+                preferences.remove(LegacyKeys.FAVORITE_IDS)
+                preferences.remove(LegacyKeys.RECENT_SEARCHES)
+                preferences.remove(LegacyKeys.PLAYBACK_POSITIONS)
+            }
+
+            // Prune only saved movie snapshots that are no longer referenced by ANY remaining profile
+            val currentSnapshots = SavedMoviesCodec.decode(preferences[LegacyKeys.SAVED_MOVIES_JSON])
+            if (currentSnapshots.isNotEmpty()) {
+                val retained = currentSnapshots.filterKeys { movieId ->
+                    isMovieReferencedInPreferences(preferences, movieId)
+                }
+                if (retained.size != currentSnapshots.size) {
+                    preferences[LegacyKeys.SAVED_MOVIES_JSON] = SavedMoviesCodec.encode(retained)
+                }
+            }
+        }
+    }
+
+    private fun isMovieReferencedInPreferences(preferences: Preferences, movieId: String): Boolean {
+        return preferences.asMap().any { (key, value) ->
+            val name = key.name
+            when {
+                name == LegacyKeys.WATCHLIST_IDS.name ||
+                    name == LegacyKeys.FAVORITE_IDS.name ||
+                    name.startsWith("watchlist_movie_ids_") ||
+                    name.startsWith("favorite_movie_ids_") -> {
+                    (value as? Set<*>)?.contains(movieId) == true
+                }
+                name == LegacyKeys.PLAYBACK_POSITIONS.name ||
+                    name.startsWith("playback_positions_csv_") -> {
+                    val raw = (value as? String).orEmpty()
+                    raw.isNotBlank() && raw.split(";;;").any { entry ->
+                        entry.substringBefore(":::") == movieId
+                    }
+                }
+                else -> false
             }
         }
     }
