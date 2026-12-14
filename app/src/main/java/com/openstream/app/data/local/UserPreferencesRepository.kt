@@ -9,7 +9,10 @@ import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.google.gson.Gson
+import com.google.gson.reflect.TypeToken
 import com.openstream.app.core.localization.AppLanguage
+import com.openstream.app.domain.model.Movie
 import com.openstream.app.domain.model.UserProfile
 import com.openstream.app.domain.repository.UserProfileRepository
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -23,6 +26,42 @@ import java.io.IOException
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "openstream_user_prefs")
 
+internal object SavedMoviesCodec {
+    private val gson = Gson()
+    private val mapType = object : TypeToken<Map<String, Movie>>() {}.type
+
+    fun sanitize(movie: Movie): Movie = movie.copy(
+        isInWatchlist = false,
+        isFavorite = false,
+        playbackProgressPercentage = null
+    )
+
+    fun encode(movies: Map<String, Movie>): String {
+        if (movies.isEmpty()) return ""
+        return gson.toJson(movies)
+    }
+
+    fun decode(json: String?): Map<String, Movie> {
+        if (json.isNullOrBlank()) return emptyMap()
+        return try {
+            val parsed: Map<String, Movie?>? = gson.fromJson(json, mapType)
+            if (parsed.isNullOrEmpty()) {
+                emptyMap()
+            } else {
+                val clean = linkedMapOf<String, Movie>()
+                parsed.forEach { (key, value) ->
+                    if (key.isNotBlank() && value != null && value.id.isNotBlank()) {
+                        clean[key] = sanitize(value)
+                    }
+                }
+                clean
+            }
+        } catch (_: Exception) {
+            emptyMap()
+        }
+    }
+}
+
 interface UserPreferencesRepository {
     val activeProfileId: Flow<String>
     val isOnboardingCompleted: Flow<Boolean>
@@ -30,6 +69,7 @@ interface UserPreferencesRepository {
     val themePreference: Flow<String>
     val watchlistMovieIds: Flow<Set<String>>
     val favoriteMovieIds: Flow<Set<String>>
+    val savedMovies: Flow<Map<String, Movie>>
     val recentSearches: Flow<List<String>>
     val playbackPositions: Flow<Map<String, Long>>
 
@@ -42,6 +82,8 @@ interface UserPreferencesRepository {
     suspend fun setThemePreference(theme: String)
     suspend fun toggleWatchlistId(movieId: String, profileId: String? = null)
     suspend fun toggleFavoriteId(movieId: String, profileId: String? = null)
+    suspend fun saveMovieMetadata(movie: Movie)
+    suspend fun removeMovieMetadataIfUnused(movieId: String)
     suspend fun addRecentSearch(query: String, profileId: String? = null)
     suspend fun clearRecentSearches(profileId: String? = null)
     suspend fun savePlaybackPosition(movieId: String, positionMs: Long, profileId: String? = null)
@@ -60,6 +102,7 @@ class UserPreferencesRepositoryImpl(
         val THEME_PREFERENCE = stringPreferencesKey("theme_preference")
         val WATCHLIST_IDS = stringSetPreferencesKey("watchlist_movie_ids")
         val FAVORITE_IDS = stringSetPreferencesKey("favorite_movie_ids")
+        val SAVED_MOVIES_JSON = stringPreferencesKey("saved_movies_metadata_json")
         val RECENT_SEARCHES = stringPreferencesKey("recent_searches_csv")
         val PLAYBACK_POSITIONS = stringPreferencesKey("playback_positions_csv")
     }
@@ -141,6 +184,14 @@ class UserPreferencesRepositoryImpl(
     override val favoriteMovieIds: Flow<Set<String>> = activeProfileId.flatMapLatest { profileId ->
         getFavoritesForProfile(profileId)
     }
+
+    override val savedMovies: Flow<Map<String, Movie>> = context.dataStore.data
+        .catch { exception ->
+            if (exception is IOException) emit(emptyPreferences()) else throw exception
+        }
+        .map { preferences ->
+            SavedMoviesCodec.decode(preferences[LegacyKeys.SAVED_MOVIES_JSON])
+        }
 
     override val recentSearches: Flow<List<String>> = activeProfileId.flatMapLatest { profileId ->
         context.dataStore.data
@@ -239,6 +290,47 @@ class UserPreferencesRepositoryImpl(
             preferences[favoriteKey(target)] = current
             if (target == UserProfile.DEFAULT_PROFILE_ID) {
                 preferences[LegacyKeys.FAVORITE_IDS] = current
+            }
+        }
+    }
+
+    override suspend fun saveMovieMetadata(movie: Movie) {
+        if (movie.id.isBlank()) return
+        val sanitized = SavedMoviesCodec.sanitize(movie)
+        context.dataStore.edit { preferences ->
+            val current = SavedMoviesCodec.decode(preferences[LegacyKeys.SAVED_MOVIES_JSON]).toMutableMap()
+            current[sanitized.id] = sanitized
+            preferences[LegacyKeys.SAVED_MOVIES_JSON] = SavedMoviesCodec.encode(current)
+        }
+    }
+
+    override suspend fun removeMovieMetadataIfUnused(movieId: String) {
+        if (movieId.isBlank()) return
+        context.dataStore.edit { preferences ->
+            val isReferenced = preferences.asMap().any { (key, value) ->
+                val name = key.name
+                when {
+                    name == LegacyKeys.WATCHLIST_IDS.name ||
+                        name == LegacyKeys.FAVORITE_IDS.name ||
+                        name.startsWith("watchlist_movie_ids_") ||
+                        name.startsWith("favorite_movie_ids_") -> {
+                        (value as? Set<*>)?.contains(movieId) == true
+                    }
+                    name == LegacyKeys.PLAYBACK_POSITIONS.name ||
+                        name.startsWith("playback_positions_csv_") -> {
+                        val raw = (value as? String).orEmpty()
+                        raw.isNotBlank() && raw.split(";;;").any { entry ->
+                            entry.substringBefore(":::") == movieId
+                        }
+                    }
+                    else -> false
+                }
+            }
+            if (!isReferenced) {
+                val current = SavedMoviesCodec.decode(preferences[LegacyKeys.SAVED_MOVIES_JSON]).toMutableMap()
+                if (current.remove(movieId) != null) {
+                    preferences[LegacyKeys.SAVED_MOVIES_JSON] = SavedMoviesCodec.encode(current)
+                }
             }
         }
     }

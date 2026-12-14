@@ -1,7 +1,9 @@
 package com.openstream.app.fake
 
 import com.openstream.app.core.localization.AppLanguage
+import com.openstream.app.data.local.SavedMoviesCodec
 import com.openstream.app.data.local.UserPreferencesRepository
+import com.openstream.app.domain.model.Movie
 import com.openstream.app.domain.model.UserProfile
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -44,6 +46,9 @@ class TestUserPreferencesRepository(
 
     private val _favoriteMovieIds = MutableStateFlow(initialFavorites)
     override val favoriteMovieIds: Flow<Set<String>> = _favoriteMovieIds.asStateFlow()
+
+    private val _savedMovies = MutableStateFlow<Map<String, Movie>>(emptyMap())
+    override val savedMovies: Flow<Map<String, Movie>> = _savedMovies.asStateFlow()
 
     private val _recentSearches = MutableStateFlow(initialRecentSearches)
     override val recentSearches: Flow<List<String>> = _recentSearches.asStateFlow()
@@ -101,6 +106,22 @@ class TestUserPreferencesRepository(
         flow.value = updated
         if (target == _activeProfileId.value) {
             _favoriteMovieIds.value = updated
+        }
+    }
+
+    override suspend fun saveMovieMetadata(movie: Movie) {
+        if (movie.id.isBlank()) return
+        val sanitized = SavedMoviesCodec.sanitize(movie)
+        _savedMovies.value = _savedMovies.value + (sanitized.id to sanitized)
+    }
+
+    override suspend fun removeMovieMetadataIfUnused(movieId: String) {
+        if (movieId.isBlank()) return
+        val inAnyWatchlist = _profileWatchlists.values.any { it.value.contains(movieId) }
+        val inAnyFavorites = _profileFavorites.values.any { it.value.contains(movieId) }
+        val inAnyPositions = _profilePositions.values.any { it.value.containsKey(movieId) }
+        if (!inAnyWatchlist && !inAnyFavorites && !inAnyPositions) {
+            _savedMovies.value = _savedMovies.value - movieId
         }
     }
 
